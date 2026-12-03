@@ -1,0 +1,805 @@
+#!/usr/bin/env bun
+import { randomBytes } from "node:crypto";
+import {
+  closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
+  realpathSync, renameSync, unlinkSync, writeSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
+import { parseArgs } from "node:util";
+
+const usage = `fleet-hold hold <id> --reason <text> [filters | --all] [--settle <seconds>] [--enforce <seconds>]
+                [--stop-delegates] [--unsafe-change-delivery] [--apply]
+fleet-hold status <id>
+fleet-hold lift <id> [--resume] [--message <text>] [--unsafe-change-delivery] [--apply]
+
+Filters: --harness <claude|codex|acp>, --keep <session-id> (both repeatable),
+         --keep-title <regex>, --only-title <regex>, --project <slug>, --root <session-id>
+Hold and lift are dry runs by default: they print what they would do and change nothing.
+Add --apply to make the changes. --dry-run forces a dry run, also with --apply.
+Hold and lift accept --self <id> and --include-self.
+--unsafe-change-delivery lets hold and lift change board delivery routes. It is unsafe: the board CLI has
+no conditional update, so a route change made by someone else at the same moment can be lost.
+The reason is required and is never printed, saved or sent.
+All commands accept --state-dir <dir>. Default: $FLEET_HOLD_STATE_DIR, else
+$XDG_STATE_HOME/fleet-hold, else ~/.local/state/fleet-hold. It must be a private folder outside any git work tree.
+Config: config.json next to this script, else config.example.json.`;
+
+type Config = { self: { title: string; project: string }; hold_message: string };
+
+function loadConfig(): Config {
+  const read = (file: string) => existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+  const base = read(join(import.meta.dir, "config.example.json"));
+  const user = read(join(import.meta.dir, "config.json"));
+  const config = { ...base, ...user, self: { ...base.self, ...user.self } };
+  if (typeof config.self?.title !== "string" || typeof config.self?.project !== "string" ||
+      typeof config.hold_message !== "string" || !config.hold_message.trim()) {
+    fail("Invalid config: need self.title, self.project and hold_message.");
+  }
+  return config;
+}
+
+const liveStates = ["running", "idle", "awaiting_approval"];
+const harnesses = ["claude", "codex", "acp"];
+const wakeStates = ["idle", "parked", "running", "stopped"];
+const sessionId = /^ses_[a-z0-9]{1,64}$/;
+const name = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const sessionStates = [...liveStates, "parked", "stopped", "failed", "starting", "stopping", "unknown"];
+const actions = ["selected", "parked", "not parked", "stopped delegate"];
+const issues = ["has background work", "park refused", "turn still running", "awaiting approval", "no longer matches the filters"];
+const path = [process.env.PATH, `${process.env.HOME}/.local/bin`, `${process.env.HOME}/.cargo/bin`].join(delimiter);
+const uid = process.getuid?.() ?? -1;
+const LEDGER_VERSION = 2;
+const entryKeys = ["before", "action", "parkedByHold", "issue", "sent", "sendError", "stopError", "notified"];
+const selectionKeys = ["all", "harness", "keep", "keepTitle", "onlyTitle", "project", "root", "stopDelegates",
+  "changeDelivery", "self", "includeSelf"];
+const MAX_REASON = 200;
+const MAX_MESSAGE = 2000;
+
+type Session = {
+  id: string;
+  title?: string | null;
+  parent?: string | null;
+  root?: string | null;
+  project_id?: string | null;
+  worktree_id?: string | null;
+  state: { state: string };
+  harness: { kind: string };
+};
+type Entry = {
+  before: string; action: string; parkedByHold?: boolean; issue?: string; sent?: boolean;
+  sendError?: number; stopError?: number; notified?: boolean;
+};
+type Route = { session: string; wake: string[]; content: string; quiet_secs: number; format: string; escalate_to?: string };
+type Delivery = { original: Route[]; held: Route[]; previous?: Route[]; restored?: boolean };
+// The selection is fixed when a hold is first applied. A retry with other filters is refused.
+type Selection = {
+  all: boolean; harness: string[]; keep: string[]; keepTitle: string | null; onlyTitle: string | null;
+  project: string | null; root: string | null; stopDelegates: boolean; changeDelivery: boolean;
+  self: string | null; includeSelf: boolean;
+};
+type Ledger = {
+  version: number;
+  phase: "held" | "lifting" | "lifted";
+  selection: Selection;
+  sessions: Record<string, Entry>;
+  delivery: Record<string, Delivery>;
+};
+
+class HoldError extends Error {}
+
+function fail(message: string): never { throw new HoldError(message); }
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value != null && typeof value === "object" && !Array.isArray(value);
+const optionalText = (value: unknown) => value == null || typeof value === "string";
+
+// The caller's environment is kept as it is, including its board identity. The tool never
+// removes an identity to get local-administrator access.
+function run(cli: "fleet" | "board", args: string[], input?: string) {
+  try {
+    const result = Bun.spawnSync([cli, "--json", ...args], {
+      env: { ...process.env, PATH: path }, stdin: input == null ? "ignore" : Buffer.from(input), stdout: "pipe", stderr: "pipe",
+    });
+    return { status: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
+  } catch {
+    fail(`Cannot run ${cli} ${args[0]} ${args[1]}.`);
+  }
+}
+
+function read(cli: "fleet" | "board", args: string[]) {
+  const result = run(cli, args);
+  if (result.status !== 0) {
+    fail(`${cli} ${args[0]} ${args[1]} failed (exit ${result.status}). If it was denied, check the identity you run as.`);
+  }
+  try {
+    return JSON.parse(result.stdout);
+  } catch {
+    fail(`${cli} ${args[0]} ${args[1]} returned invalid JSON.`);
+  }
+}
+
+// The tool depends on these session fields. A row with another shape stops the command.
+// A child row without its root is valid here, but its tree is unknown: no action ever selects it.
+function validSession(row: unknown): row is Session {
+  return isObject(row) && typeof row.id === "string" && sessionId.test(row.id) &&
+    isObject(row.state) && typeof row.state.state === "string" &&
+    isObject(row.harness) && typeof row.harness.kind === "string" &&
+    ["title", "parent", "root", "project_id", "worktree_id"].every(key => optionalText(row[key])) &&
+    [row.parent, row.root].every(value => value == null || sessionId.test(value as string));
+}
+
+function sessions(activeOnly = false): Session[] {
+  const states = activeOnly ? [...liveStates, "parked"].flatMap(state => ["--state", state.replaceAll("_", "-")]) : [];
+  const rows = read("fleet", ["session", "list", ...states]);
+  if (!Array.isArray(rows) || !rows.every(validSession)) fail("Invalid fleet session list.");
+  return rows;
+}
+
+// Reads one session again just before an action. Undefined when it cannot be read.
+function fresh(target: string): Session | undefined {
+  const result = run("fleet", ["session", "show", target]);
+  if (result.status !== 0) return undefined;
+  try {
+    const row = JSON.parse(result.stdout);
+    return validSession(row) && row.id === target ? row : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function boardAgents(): string[] {
+  const agents = [];
+  let next: string | undefined;
+  do {
+    const page = read("board", ["agent", "list", "--limit", "500", ...(next ? ["--after", next] : [])]);
+    if (!Array.isArray(page?.items) || page.items.some(agent => typeof agent?.name !== "string" || !name.test(agent.name)) ||
+        (page.next != null && (typeof page.next !== "string" || !page.next || page.next === next))) fail("Invalid board agent list.");
+    agents.push(...page.items.filter((agent: { state: string }) => agent.state === "active").map((agent: { name: string }) => agent.name));
+    next = page.next ?? undefined;
+  } while (next);
+  return agents;
+}
+
+function checkedRoute(channel: unknown): Route {
+  const fields = ["session", "wake", "content", "quiet_secs", "format", "escalate_to"];
+  const metadata = ["kind", "id", "state", "last_delivery", "next_probe_at"];
+  if (!isObject(channel)) fail("Cannot preserve an unsupported board delivery route. No route data was printed.");
+  const { session, wake, content = "notice", quiet_secs = 0, format = "text", escalate_to } = channel;
+  if (Object.keys(channel).some(key => !fields.includes(key) && !metadata.includes(key)) ||
+      (channel.kind != null && channel.kind !== "fleet") ||
+      typeof session !== "string" || !sessionId.test(session) ||
+      !Array.isArray(wake) || !wake.length || wake.length > 4 || wake.some(value => !wakeStates.includes(value)) ||
+      (content !== "notice" && content !== "summary") || (format !== "text" && format !== "json") ||
+      typeof quiet_secs !== "number" || !Number.isInteger(quiet_secs) || quiet_secs < 0 || quiet_secs > 3600 ||
+      (escalate_to != null && (typeof escalate_to !== "string" || !name.test(escalate_to)))) {
+    fail("Cannot preserve an unsupported board delivery route. No route data was printed.");
+  }
+  return { session, wake: [...wake], content, quiet_secs, format, ...(escalate_to ? { escalate_to } : {}) } as Route;
+}
+
+// The hold removes only the parked wake state. It never adds a wake state.
+function heldRoutes(routes: Route[], targets: Set<string>): Route[] {
+  return routes.map(route => targets.has(route.session) && route.wake.includes("parked")
+    ? { ...route, wake: route.wake.filter(state => state !== "parked") } : route);
+}
+
+function boardRoutes(agent: string): Record<string, unknown>[] {
+  if (!name.test(agent)) fail("Invalid board agent name.");
+  const detail = read("board", ["agent", "show", agent]);
+  const channels = detail?.agent?.delivery_channels ?? [];
+  if (detail?.agent?.name !== agent || !Array.isArray(channels)) fail("Invalid board agent detail.");
+  return channels;
+}
+
+function spec(route: Route) {
+  return `fleet:${route.session},wake=${route.wake.join("|")},content=${route.content},quiet=${route.quiet_secs},format=${route.format}` +
+    (route.escalate_to ? `,escalate=${route.escalate_to}` : "");
+}
+
+function sameRoutes(left: Route[], right: Route[]) {
+  return JSON.stringify(left.map(spec).sort()) === JSON.stringify(right.map(spec).sort());
+}
+
+function requireSingleRoute(agent: string, routes: unknown[]) {
+  if (routes.length !== 1) fail(`Cannot change board delivery for ${agent} without replacing other routes.`);
+}
+
+// board agent update has no conditional form. The tool reads the route again just before the
+// update and refuses when it changed. A change in the short time between that read and the
+// update can still be overwritten.
+function updateRoutes(agent: string, expected: Route[], routes: Route[]) {
+  requireSingleRoute(agent, routes);
+  const current = boardRoutes(agent).map(checkedRoute);
+  if (!sameRoutes(current, expected)) fail(`Board delivery for ${agent} changed outside this hold. Check the route.`);
+  const args = routes.flatMap(route => ["--deliver", spec(route)]);
+  if (run("board", ["agent", "update", agent, ...args, "--yes"]).status !== 0) {
+    fail(`Cannot update board delivery for ${agent}. Check that your identity may change it, then retry with the same hold ID.`);
+  }
+}
+
+function compileRegex(value?: string) {
+  if (value === "") fail("Supply a non-empty title regular expression.");
+  try {
+    return value == null ? undefined : new RegExp(value);
+  } catch {
+    fail("Invalid title regular expression.");
+  }
+}
+
+function seconds(value: string) {
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value) * 1000)) fail("Invalid duration in seconds.");
+  return Number(value) * 1000;
+}
+
+function checkText(value: string | undefined, limit = MAX_MESSAGE) {
+  if (value == null) return;
+  if (value.length > limit) fail(`Text is too long (limit ${limit} characters).`);
+  const credential = process.env.FLEET_SESSION_CREDENTIAL;
+  const token = process.env.BOARD_AGENT_TOKEN;
+  if ((credential && value.includes(credential)) || (token && value.includes(token)) ||
+      /\b(?:Bearer\s+\S+|(?:gh[pousr]_|github_pat_|sk-|xox[abpr]-)[\w-]{12,}|[a-f0-9]{40,}\b)/i.test(value)) {
+    fail("Do not supply credentials in command arguments.");
+  }
+}
+
+const unsafeDir = "The state folder must be a folder that you own with mode 0700, not a link. Each folder above it must be " +
+  "yours or root's, not writable by others (unless sticky), and no link except a link that root owns (such as /tmp).";
+
+// Walks the path one component at a time from "/" and creates a missing component (mode 0700) only
+// after the folder above it passed the checks. Only a link that root owns, and that is not the last
+// component, is followed. The last folder must be yours with mode 0700.
+// Limit: node has no openat. A process of this same user can still change a folder between two checks.
+function privateDir(dir: string, create: boolean): boolean {
+  const parts = dir.split(sep).filter(Boolean);
+  let current = sep;
+  for (const [index, part] of parts.entries()) {
+    current = join(current, part);
+    const last = index === parts.length - 1;
+    let stat = lstatSync(current, { throwIfNoEntry: false });
+    if (!stat) {
+      if (!create) return false;
+      mkdirSync(current, { mode: 0o700 }); // one component, never recursive
+      stat = lstatSync(current);
+    }
+    if (stat.isSymbolicLink()) {
+      if (stat.uid !== 0 || last) fail(unsafeDir);
+      continue;
+    }
+    if (!stat.isDirectory() || (stat.uid !== uid && stat.uid !== 0) ||
+        (!last && (stat.mode & 0o022) !== 0 && (stat.mode & 0o1000) === 0)) fail(unsafeDir);
+  }
+  const fd = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isDirectory() || stat.uid !== uid || (stat.mode & 0o777) !== 0o700) fail(unsafeDir);
+  } finally {
+    closeSync(fd);
+  }
+  return true;
+}
+
+// The state folder must be a private folder that you own (see privateDir),
+// outside every git work tree and outside fleet's repository store.
+function checkStateDir(dir: string, create: boolean): boolean {
+  for (let part = dir; ; part = dirname(part)) {
+    if (existsSync(join(part, ".git")) || basename(part).endsWith(".git")) {
+      fail("Cannot keep state inside a git work tree or repository. Use a private folder outside the checkout.");
+    }
+    if (dirname(part) === part) break;
+  }
+  const stores = [join(realpathSync(homedir()), ".fleet", "repos")];
+  if (process.env.FLEET_HOME) stores.push(resolve(process.env.FLEET_HOME, "repos"));
+  const storePaths = stores.flatMap(store => existsSync(store) ? [store, realpathSync(store)] : [store]);
+  if (storePaths.some(root => dir === root || dir.startsWith(`${root}${sep}`))) {
+    fail("Cannot write state in the fleet repository store.");
+  }
+  return privateDir(dir, create);
+}
+
+function validLedger(raw: unknown): Ledger {
+  const bad = (): never => fail("Invalid hold state. No change was made.");
+  if (!isObject(raw) || raw.version !== LEDGER_VERSION || !["held", "lifting", "lifted"].includes(raw.phase as string) ||
+      !isObject(raw.selection) || !isObject(raw.sessions) || !isObject(raw.delivery)) bad();
+  const s = (raw as Ledger).selection as Record<string, unknown>;
+  if (["all", "stopDelegates", "changeDelivery", "includeSelf"].some(key => typeof s[key] !== "boolean") ||
+      !Array.isArray(s.harness) || s.harness.some(kind => !harnesses.includes(kind)) ||
+      !Array.isArray(s.keep) || s.keep.some(target => typeof target !== "string" || !sessionId.test(target)) ||
+      ![s.keepTitle, s.onlyTitle, s.project, s.root, s.self].every(value => value === null || typeof value === "string") ||
+      [s.root, s.self].some(value => value != null && !sessionId.test(value as string)) ||
+      (s.project != null && !name.test(s.project as string))) bad();
+  const ledger = raw as Ledger;
+  for (const [target, entry] of Object.entries(ledger.sessions)) {
+    if (!sessionId.test(target) || !isObject(entry) || !sessionStates.includes(entry.before as string) ||
+        !actions.includes(entry.action as string) || (entry.issue != null && !issues.includes(entry.issue as string)) ||
+        [entry.sent, entry.notified, entry.parkedByHold].some(value => value != null && typeof value !== "boolean") ||
+        [entry.sendError, entry.stopError].some(value => value != null && !Number.isInteger(value)) ||
+        Object.keys(entry).some(key => !entryKeys.includes(key)) ||
+        (entry.parkedByHold && entry.action !== "parked") ||
+        (entry.notified && raw.phase === "held")) bad();
+  }
+  const targets = new Set(Object.keys(ledger.sessions));
+  if (Object.keys(raw).some(key => !["version", "phase", "selection", "sessions", "delivery"].includes(key)) ||
+      Object.keys(s).some(key => !selectionKeys.includes(key)) || (Object.keys(ledger.delivery).length && !s.changeDelivery)) bad();
+  for (const [agent, record] of Object.entries(ledger.delivery)) {
+    if (!name.test(agent) || !isObject(record) || !Array.isArray(record.original) || !Array.isArray(record.held) ||
+        Object.keys(record).some(key => !["original", "held", "previous", "restored"].includes(key)) ||
+        (record.previous != null && !Array.isArray(record.previous)) ||
+        (record.restored != null && typeof record.restored !== "boolean") ||
+        (record.restored && raw.phase === "held")) bad();
+    const original = record.original.map(checkedRoute);
+    const held = record.held.map(checkedRoute);
+    // The recorded change must be the one change the hold makes: remove "parked" for its own sessions.
+    if (original.length !== 1 || !targets.has(original[0].session) || !sameRoutes(heldRoutes(original, targets), held)) bad();
+    // "previous" is the route read just before an update that may not have finished. The hold made it
+    // only if it is the original route or the held route. Anything else is not proof of a hold transition.
+    if (record.previous != null) {
+      const previous = record.previous.map(checkedRoute);
+      if (!sameRoutes(previous, original) && !sameRoutes(previous, held)) bad();
+    }
+  }
+  return ledger;
+}
+
+// Opens without following a link. The file must be a private regular file that you own.
+function readLedger(file: string): Ledger | undefined {
+  let fd: number;
+  try {
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); // a FIFO never blocks
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    fail("Cannot read the hold state. It must be a regular file, not a link.");
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.uid !== uid || (stat.mode & 0o077) !== 0 || stat.nlink !== 1) {
+      fail("The hold state file must be a private regular file that you own.");
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(readFileSync(fd, "utf8"));
+    } catch {
+      fail("Invalid hold state. No change was made.");
+    }
+    return validLedger(raw);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+// Sessions and board identities that other active holds in the same state folder cover.
+function otherHolds(dir: string, id: string) {
+  const covered = { sessions: new Map<string, string>(), agents: new Map<string, string>() };
+  if (!existsSync(dir)) return covered;
+  for (const file of readdirSync(dir)) {
+    const other = file.endsWith(".json") ? file.slice(0, -5) : "";
+    if (!name.test(other) || other === id) continue;
+    const ledger = readLedger(join(dir, file));
+    if (!ledger || ledger.phase === "lifted") continue;
+    for (const target of Object.keys(ledger.sessions)) covered.sessions.set(target, other);
+    for (const [agent, record] of Object.entries(ledger.delivery)) if (!record.restored) covered.agents.set(agent, other);
+  }
+  return covered;
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  if (argv.length === 1 && argv[0] === "--help") return console.log(usage);
+  const { values, positionals, tokens } = parseArgs({
+    args: argv, allowPositionals: true, tokens: true,
+    options: {
+      "dry-run": { type: "boolean" }, apply: { type: "boolean" }, all: { type: "boolean" },
+      "include-self": { type: "boolean" }, self: { type: "string" }, "state-dir": { type: "string" },
+      reason: { type: "string" }, harness: { type: "string", multiple: true },
+      keep: { type: "string", multiple: true }, "keep-title": { type: "string" },
+      "only-title": { type: "string" }, project: { type: "string" }, root: { type: "string" },
+      settle: { type: "string" }, enforce: { type: "string" }, "stop-delegates": { type: "boolean" },
+      "unsafe-change-delivery": { type: "boolean" }, resume: { type: "boolean" }, message: { type: "string" },
+    },
+  });
+  const [command, id] = positionals;
+  if (positionals.length !== 2 || !name.test(id) || !["hold", "status", "lift"].includes(command)) fail(usage);
+  const filterKeys = ["harness", "keep", "keep-title", "only-title", "project", "root"] as const;
+  const validOptions = ["dry-run", "state-dir",
+    ...(command === "status" ? [] : ["apply", "self", "include-self", "unsafe-change-delivery"]),
+    ...(command === "hold" ? [...filterKeys, "all", "reason", "settle", "enforce", "stop-delegates"] : []),
+    ...(command === "lift" ? ["resume", "message"] : [])];
+  if (tokens.some(token => token.kind === "option" && !validOptions.includes(token.name))) fail(usage);
+  checkText(values.reason, MAX_REASON);
+  for (const value of [id, values.message, values["keep-title"], values["only-title"], values.project]) checkText(value);
+  const dryRun = (values["dry-run"] ?? false) || !values.apply;
+  const config = loadConfig();
+  const keep = values.keep ?? [];
+  const kinds = values.harness ?? [];
+  const reason = values.reason ?? "";
+  for (const target of [...keep, values.root, values.self]) {
+    if (target != null && !sessionId.test(target)) fail("Invalid session ID.");
+  }
+  if (kinds.some(kind => !harnesses.includes(kind))) fail("Invalid harness name.");
+  if (values.project != null && !name.test(values.project)) fail("Invalid project slug.");
+  if (command === "hold" && (!reason.trim() || (!values.all && !filterKeys.some(key => values[key] != null)))) {
+    fail("Supply a reason and at least one filter, or use --all.");
+  }
+  compileRegex(values["keep-title"]);
+  compileRegex(values["only-title"]);
+  const unsafeDelivery = values["unsafe-change-delivery"] ?? false;
+  const settle = seconds(values.settle ?? "1800");
+  const enforce = seconds(values.enforce ?? values.settle ?? "1800");
+  const home = realpathSync(homedir());
+  const dir = resolve(values["state-dir"] ?? process.env.FLEET_HOLD_STATE_DIR ??
+    join(process.env.XDG_STATE_HOME || join(home, ".local", "state"), "fleet-hold"));
+  const file = join(dir, `${id}.json`);
+  const mutating = command !== "status" && !dryRun;
+  const lock = join(dir, ".lock");
+  const haveDir = checkStateDir(dir, mutating);
+
+  let lockFd: number | undefined;
+  const lockToken = randomBytes(16).toString("hex");
+  if (mutating) {
+    try {
+      lockFd = openSync(lock, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+      writeSync(lockFd, lockToken);
+    } catch {
+      fail("Cannot lock fleet-hold state. Check for another hold or lift command.");
+    }
+  }
+  const lockStat = lockFd == null ? undefined : fstatSync(lockFd);
+  try {
+    const stored = haveDir ? readLedger(file) : undefined;
+    if (!stored && command !== "hold") fail("Hold not found.");
+    const selection: Selection = {
+      all: !!values.all, harness: [...kinds].sort(), keep: [...keep].sort(), keepTitle: values["keep-title"] ?? null,
+      onlyTitle: values["only-title"] ?? null, project: values.project ?? null, root: values.root ?? null,
+      stopDelegates: !!values["stop-delegates"], changeDelivery: unsafeDelivery,
+      self: values.self ?? null, includeSelf: !!values["include-self"],
+    };
+    const ledger: Ledger = stored ?? { version: LEDGER_VERSION, phase: "held", selection, sessions: {}, delivery: {} };
+    const save = () => {
+      if (!mutating) return;
+      const temp = join(dir, `.${id}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
+      const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+      try {
+        writeSync(fd, `${JSON.stringify(ledger, null, 2)}\n`);
+      } finally {
+        closeSync(fd);
+      }
+      renameSync(temp, file);
+    };
+    const snapshot = sessions();
+    const states = new Map(snapshot.map(row => [row.id, row.state.state]));
+    const status = () => {
+      console.log(`${id}: ${ledger.phase}`);
+      for (const [target, entry] of Object.entries(ledger.sessions)) {
+        const current = states.get(target) ?? "missing";
+        const notes = [entry.action, entry.issue, entry.sendError && `hold message refused (exit ${entry.sendError})`,
+          entry.stopError && `delegate stop refused (exit ${entry.stopError})`].filter(Boolean);
+        console.log(`${target}: ${sessionStates.includes(current) ? current : "missing"} (${notes.join(", ")})`);
+      }
+    };
+    if (command === "status") return status();
+    if (ledger.phase === "lifted" && command === "lift") return status();
+    if (command === "hold" && ledger.phase !== "held") fail("Use a new ID for a new hold.");
+    if (command === "hold" && JSON.stringify(ledger.selection) !== JSON.stringify(selection)) {
+      fail("This hold ID already has other filters. Repeat the same filters, or use a new ID.");
+    }
+
+    const projects = read("fleet", ["project", "list"]);
+    if (!Array.isArray(projects)) fail("Invalid fleet project list.");
+    const orchProject = projects.find(project => project.slug === config.self.project)?.id;
+    const orchestrators = snapshot.filter(row => row.title === config.self.title && row.worktree_id &&
+      orchProject && row.project_id === orchProject).map(row => row.id);
+    if (!values.self && (orchestrators.length === 0 || (values["include-self"] && orchestrators.length !== 1))) {
+      fail("Cannot identify the orchestrator session. Supply --self.");
+    }
+    if (values.self && !states.has(values.self)) fail("The --self session was not found. Check the session ID.");
+    const self = values.self ?? orchestrators[0];
+    const protectedSelf = new Set([...orchestrators, self].filter(target => !values["include-self"] || target !== self));
+
+    // The full selection predicate, built from the saved selection (a hold has checked that it equals the
+    // options). Every action (stop, park, steer, route change, lift message, resume) checks it again on a
+    // fresh read of the session just before the action.
+    const sel = ledger.selection;
+    const keepTitle = compileRegex(sel.keepTitle ?? undefined);
+    const onlyTitle = compileRegex(sel.onlyTitle ?? undefined);
+    const projectId = projects.find(project => project.slug === sel.project)?.id;
+    // A child row without a root has an unknown tree. It is never treated as a root of its own.
+    const rootOf = (row: Session) => row.parent != null && row.root == null ? undefined : row.root ?? row.id;
+    const keptRows = snapshot.filter(row => sel.keep.includes(row.id));
+    // When the filters cannot be applied, hold stops; lift selects no session (it still restores routes).
+    const blind = sel.project && !projectId ? "Project not found." :
+      sel.project && snapshot.every(row => row.project_id == null) ? "The fleet session list has no project_id field. Cannot apply --project." :
+      sel.keep.some(target => !states.has(target)) ? "A --keep session was not found. Check the session IDs." :
+      keptRows.some(row => rootOf(row) === undefined) ? "The tree of a --keep session is unknown (no root field)." : undefined;
+    if (blind && command === "hold") fail(blind);
+    if (blind) console.log(`${blind} No session gets a message or a resume.`);
+    const keptRoots = new Set(keptRows.map(rootOf));
+    const selected = (row: Session) => {
+      const root = rootOf(row);
+      return !blind && root !== undefined && !protectedSelf.has(row.id) && !keptRoots.has(root) &&
+        !(keepTitle && (row.title == null || keepTitle.test(row.title))) &&
+        (!projectId || row.project_id === projectId) && (!sel.root || root === sel.root) &&
+        (!sel.harness.length || sel.harness.includes(row.harness.kind)) && (!onlyTitle || onlyTitle.test(row.title ?? ""));
+    };
+    // A fresh read just before an action. Undefined (with a note) when the session no longer matches.
+    const recheck = (target: string) => {
+      const row = fresh(target);
+      if (row && selected(row)) return row;
+      console.log(`${target}: no longer matches the filters. No action.`);
+    };
+
+    if (command === "lift") {
+      if ([...protectedSelf].some(target => Object.hasOwn(ledger.sessions, target))) {
+        fail("This hold includes the orchestrator. Use --include-self to lift it.");
+      }
+      const pending = Object.entries(ledger.delivery).filter(([, record]) => !record.restored);
+      if (pending.length && !unsafeDelivery) {
+        fail("This hold changed board delivery. Lift it with --unsafe-change-delivery, or restore the route yourself.");
+      }
+      const restore = pending.map(([agent, record]) => {
+        const current = boardRoutes(agent).map(checkedRoute);
+        const original = record.original.map(checkedRoute);
+        const needsUpdate = !sameRoutes(current, original);
+        if (needsUpdate) requireSingleRoute(agent, current);
+        if (needsUpdate && ![record.held, record.previous].some(routes => routes && sameRoutes(current, routes.map(checkedRoute)))) {
+          fail(`Board delivery for ${agent} changed outside this hold. Check the route before lifting.`);
+        }
+        return { agent, record, original, current, needsUpdate };
+      });
+      ledger.phase = "lifting";
+      save();
+      for (const { agent, record, original, current, needsUpdate } of restore) {
+        if (needsUpdate) {
+          console.log(`${dryRun ? "Would restore" : "Restore"} board delivery: ${agent}`);
+          if (!dryRun) updateRoutes(agent, current, original);
+        }
+        record.restored = true;
+        save();
+      }
+      let incomplete = false;
+      for (const [target, entry] of Object.entries(ledger.sessions)) {
+        if (entry.notified || entry.action === "stopped delegate") continue;
+        const current = states.get(target);
+        // Lift resumes only sessions that this hold parked itself.
+        const ours = entry.action === "parked" && entry.parkedByHold === true;
+        const wantsMessage = values.message != null && current != null &&
+          (liveStates.includes(current) || (values.resume && current === "parked" && ours));
+        const wantsResume = values.resume && current === "parked" && ours && !wantsMessage;
+        if (!wantsMessage && !wantsResume) continue;
+        // The ledger alone does not prove membership: the session must match the saved filters now.
+        const now = recheck(target);
+        if (!now || (wantsResume && now.state.state !== "parked")) continue;
+        console.log(`${dryRun ? "Would " : ""}${wantsMessage ? "send lift message to" : "resume"} ${target}`);
+        if (dryRun) continue;
+        const predicate = `idle,running,awaiting-approval${values.resume && ours ? ",parked" : ""}`;
+        const result = wantsMessage
+          ? run("fleet", ["session", "send", target, "-", "--steer", "--if-state", predicate], values.message)
+          : run("fleet", ["session", "resume", target]);
+        if (result.status === 0) entry.notified = true;
+        else {
+          incomplete = true;
+          console.log(`${target}: lift action failed (exit ${result.status}).`);
+        }
+        save();
+      }
+      if (incomplete) fail("Lift is incomplete. Retry the lift with the same options.");
+      if (!dryRun) {
+        ledger.phase = "lifted";
+        save();
+      }
+      return console.log(`${id}: ${dryRun ? "would mark lifted" : "lifted"}`);
+    }
+
+    const keptTitleRoots = new Set<string>();
+    let unknownKeptTree = false;
+    const others = haveDir ? otherHolds(dir, id) : { sessions: new Map<string, string>(), agents: new Map<string, string>() };
+    const holdTargets = new Set(snapshot.filter(row => selected(row) &&
+      (liveStates.includes(row.state.state) || Object.hasOwn(ledger.sessions, row.id))).map(row => row.id));
+    const enrolled = new Set(holdTargets);
+    // A delegate is stopped only when it matches the full selection itself, and its tree has no --keep-title match.
+    const stopCandidate = (row: Session, parents: Map<string, string>) => selected(row) && !unknownKeptTree &&
+      !keptTitleRoots.has(rootOf(row)!) &&
+      row.parent != null && row.id !== rootOf(row) && parents.get(row.parent) === rootOf(row) &&
+      row.harness.kind === "claude" && (liveStates.includes(row.state.state) || row.state.state === "parked");
+    const stopPlan = (rows: Session[]) => {
+      if (!sel.stopDelegates) return { candidates: [] as Session[], parents: new Map<string, string>() };
+      for (const row of rows) {
+        if (!keepTitle || (row.title != null && !keepTitle.test(row.title))) continue;
+        const root = rootOf(row);
+        // A kept title in an unknown tree: no delegate can be proven outside it, so none is stopped.
+        if (root === undefined) unknownKeptTree = true;
+        else keptTitleRoots.add(root);
+      }
+      const parents = new Map(rows.filter(row => holdTargets.has(row.id) && selected(row)).map(row => [row.id, rootOf(row)!]));
+      return { candidates: rows.filter(row => !others.sessions.has(row.id) && stopCandidate(row, parents)), parents };
+    };
+    const constrainDelivery = (targets: Set<string>) => {
+      if (!targets.size) return;
+      for (const agent of boardAgents()) {
+        const channels = boardRoutes(agent);
+        const hits = channels.filter(channel => channel.kind === "fleet" && targets.has(String(channel.session)) &&
+          (!Array.isArray(channel.wake) || channel.wake.includes("parked")));
+        if (!hits.length) continue;
+        if (!sel.changeDelivery) {
+          console.log(`Board delivery not changed: ${agent} can wake a held session (add --unsafe-change-delivery to change it).`);
+          continue;
+        }
+        if (others.agents.has(agent)) fail(`Board delivery for ${agent} is in hold ${others.agents.get(agent)}. Lift that hold first.`);
+        requireSingleRoute(agent, channels);
+        const previous = channels.map(checkedRoute);
+        const saved = Object.hasOwn(ledger.delivery, agent) ? ledger.delivery[agent] : undefined;
+        if (saved && ![saved.original, saved.held, saved.previous].some(routes => routes && sameRoutes(previous, routes.map(checkedRoute)))) {
+          fail(`Board delivery for ${agent} changed outside this hold. Check the route before applying the hold.`);
+        }
+        const held = heldRoutes(previous, targets);
+        if (held.some(route => !route.wake.length)) {
+          fail(`The route of ${agent} wakes only parked sessions. Change it yourself; the hold does not disable routes.`);
+        }
+        console.log(`${dryRun ? "Would remove" : "Remove"} the parked wake state from board delivery: ${agent}`);
+        if (dryRun) continue;
+        const target = previous[0].session;
+        const row = fresh(target);
+        if (!row || !selected(row)) {
+          console.log(`${target}: no longer matches the filters. Board delivery for ${agent} not changed.`);
+          continue;
+        }
+        const record = { original: saved ? saved.original.map(checkedRoute) : previous, held, previous };
+        ledger.delivery[agent] = record;
+        save();
+        updateRoutes(agent, previous, held);
+        delete record.previous;
+        save();
+      }
+    };
+    const enroll = (row: Session) => {
+      enrolled.add(row.id);
+      return ledger.sessions[row.id] ??= { before: row.state.state, action: "selected" };
+    };
+    const initialStops = stopPlan(snapshot).candidates;
+    for (const row of initialStops) enrolled.add(row.id);
+    const overlap = [...enrolled].find(target => others.sessions.has(target));
+    if (overlap) fail(`Session ${overlap} is in hold ${others.sessions.get(overlap)}. Lift that hold first, or exclude the session.`);
+    for (const row of snapshot.filter(row => enrolled.has(row.id))) enroll(row);
+    save();
+    constrainDelivery(enrolled);
+    if (dryRun) {
+      console.log("Dry run: no change was made. Add --apply to apply the hold.");
+      const stopIds = new Set(initialStops.map(row => row.id));
+      for (const row of snapshot.filter(row => enrolled.has(row.id))) {
+        console.log(`${row.id}: ${stopIds.has(row.id) ? "would stop delegate" : row.state.state === "idle" ? "would try to park" :
+          row.state.state === "running" && !ledger.sessions[row.id].sent ? "would steer once and wait to park" : "would wait to park"}`);
+      }
+      return;
+    }
+
+    if (enrolled.size === 0) return console.log(`${id}: no matching sessions.`);
+    // A fixed control message. The free-text reason is not printed, sent or saved.
+    const holdMessage = config.hold_message;
+    const start = performance.now();
+    const deadline = start + Math.max(settle, enforce);
+    let rows = snapshot;
+    const triedStop = new Set<string>();
+    const lostMatch = (entry: Entry) => {
+      entry.issue = "no longer matches the filters";
+      save();
+    };
+    do {
+      const { candidates, parents } = stopPlan(rows);
+      const newTargets = candidates.filter(row => !enrolled.has(row.id));
+      for (const row of newTargets) enroll(row);
+      constrainDelivery(new Set(newTargets.map(row => row.id)));
+      for (const row of candidates) {
+        const entry = enroll(row);
+        if (triedStop.has(row.id) || entry.action === "stopped delegate") continue;
+        triedStop.add(row.id);
+        const now = fresh(row.id);
+        if (!now || !stopCandidate(now, parents)) {
+          lostMatch(entry);
+          continue;
+        }
+        save();
+        const result = run("fleet", ["session", "stop", row.id]);
+        if (result.status === 0) {
+          entry.action = "stopped delegate";
+          delete entry.issue;
+          delete entry.stopError;
+          states.set(row.id, "stopped");
+        } else entry.stopError = result.status ?? 1;
+        save();
+      }
+      for (const row of rows.filter(row => enrolled.has(row.id))) {
+        const entry = ledger.sessions[row.id];
+        if (entry.action === "stopped delegate") continue;
+        const current = row.state.state;
+        states.set(row.id, current);
+        if (!selected(row)) {
+          lostMatch(entry);
+          continue;
+        }
+        if (current === "parked") {
+          if (entry.action !== "parked") entry.action = "parked";
+          delete entry.issue;
+          continue;
+        }
+        if (!["idle", "running", "awaiting_approval"].includes(current)) continue;
+        const now = current === "awaiting_approval" ? row : fresh(row.id);
+        if (!now || !selected(now)) {
+          lostMatch(entry);
+          continue;
+        }
+        const state = now.state.state;
+        if (state === "idle") {
+          const result = run("fleet", ["session", "park", row.id]);
+          if (result.status === 0) {
+            entry.action = "parked";
+            entry.parkedByHold = true;
+            delete entry.issue;
+            states.set(row.id, "parked");
+            save();
+            continue;
+          }
+          entry.issue = /has background work/i.test(result.stderr + result.stdout) ? "has background work" : "park refused";
+        } else if (state === "running") entry.issue = "turn still running";
+        else if (state === "awaiting_approval") entry.issue = "awaiting approval";
+        else continue;
+        entry.action = "not parked";
+        // A park is no longer in force: drop the ownership. Only a new park by this hold sets it again.
+        delete entry.parkedByHold;
+        if (!entry.sent && state !== "awaiting_approval") {
+          // A refused park can take time: read the session again and check the full selection.
+          const target = state === "idle" ? recheck(row.id) : now;
+          if (!target) {
+            lostMatch(entry);
+            continue;
+          }
+          entry.sent = true;
+          save();
+          const predicate = target.state.state === "running" ? "running" : "idle,running";
+          const result = run("fleet", ["session", "send", row.id, "-", "--steer", "--if-state", predicate], holdMessage);
+          if (result.status === 4) delete entry.sent;
+          else if (result.status !== 0) entry.sendError = result.status ?? 1;
+        }
+        save();
+      }
+      save();
+      const remaining = deadline - performance.now();
+      const enforcing = performance.now() < start + enforce;
+      const pending = [...enrolled].some(target => liveStates.includes(states.get(target) ?? "") &&
+        ledger.sessions[target]?.issue !== "no longer matches the filters");
+      if (remaining <= 0 || (!enforcing && !pending)) break;
+      await Bun.sleep(Math.min(1000, remaining));
+      rows = sessions(true);
+      states.clear();
+      for (const row of rows) states.set(row.id, row.state.state);
+    } while (true);
+    states.clear();
+    for (const row of sessions()) states.set(row.id, row.state.state);
+    status();
+  } finally {
+    if (lockFd != null && lockStat) {
+      // Remove the lock only when the name is still this command's file (same inode, same token).
+      // shortcut: node has no unlinkat, so a process of this same user can still swap the name between
+      // the check and the unlink; the 0700 folder keeps other users out. Upgrade if Bun gets unlinkat.
+      closeSync(lockFd);
+      let mine = false;
+      try {
+        const fd = openSync(lock, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        try {
+          const now = fstatSync(fd);
+          mine = now.ino === lockStat.ino && now.dev === lockStat.dev && readFileSync(fd, "utf8") === lockToken;
+        } finally {
+          closeSync(fd);
+        }
+      } catch { /* missing or not a regular file: leave it */ }
+      if (mine) unlinkSync(lock);
+      else console.error("fleet-hold: The lock file changed during the command. It was left in place.");
+    }
+  }
+}
+
+try {
+  await main();
+} catch (error) {
+  const message = error instanceof HoldError ? error.message : "Invalid arguments or inaccessible hold state.";
+  console.error(`fleet-hold: ${message}`);
+  process.exitCode = 1;
+}

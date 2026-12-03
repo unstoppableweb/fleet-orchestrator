@@ -1,0 +1,215 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "agent": {
+      "type": "string",
+      "enum": [
+        "review",
+        "validate",
+        "track",
+        "verification",
+        "reviewer"
+      ]
+    },
+    "track": {
+      "type": "string"
+    },
+    "sessionId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "harness": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "effort": {
+      "type": "string"
+    },
+    "substitution": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "launchedAt": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "settledAt": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "elapsedMs": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "queueMs": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "waitMs": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "retries": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "relaunches": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "attempts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "harness": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "launchedAt": {
+            "type": "string"
+          },
+          "failedAt": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "harness",
+          "model",
+          "effort",
+          "launchedAt",
+          "failedAt",
+          "error",
+          "sessionId"
+        ]
+      }
+    },
+    "waitIntervals": {
+      "$ref": "WAIT_INTERVALS.json"
+    },
+    "childElapsedMsSum": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "complete",
+        "incomplete",
+        "launch_failed"
+      ]
+    },
+    "usage": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "cacheRead": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "cacheWrite": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "output": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "required": [
+        "input",
+        "cacheRead",
+        "cacheWrite",
+        "output"
+      ]
+    },
+    "usageSource": {
+      "type": "string",
+      "enum": [
+        "fleet_session_usage",
+        "unavailable"
+      ]
+    },
+    "usageUnavailableReason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "agent",
+    "track",
+    "sessionId",
+    "harness",
+    "model",
+    "effort",
+    "launchedAt",
+    "settledAt",
+    "elapsedMs",
+    "queueMs",
+    "waitMs",
+    "retries",
+    "relaunches",
+    "outcome",
+    "usage",
+    "usageSource"
+  ]
+}

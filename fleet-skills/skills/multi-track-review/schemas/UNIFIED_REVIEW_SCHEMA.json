@@ -1,0 +1,199 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "summary": {
+      "type": "string"
+    },
+    "sourceModels": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "riskScore": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10
+    },
+    "riskLevel": {
+      "type": "string",
+      "enum": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ]
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "needs_changes",
+        "blocked"
+      ]
+    },
+    "consensusNotes": {
+      "type": "string"
+    },
+    "positiveFindings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "important",
+              "minor"
+            ]
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "correctness",
+              "security",
+              "reliability",
+              "performance",
+              "testing",
+              "maintainability",
+              "instructions"
+            ]
+          },
+          "filePath": {
+            "type": "string"
+          },
+          "lineStart": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lineEnd": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "problem": {
+            "type": "string"
+          },
+          "impact": {
+            "type": "string"
+          },
+          "recommendation": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "sourceEvidence": {
+            "type": "string"
+          },
+          "reportedBy": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "defectId": {
+            "type": "string"
+          },
+          "candidateIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reportedByTracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "severity",
+          "category",
+          "filePath",
+          "lineStart",
+          "lineEnd",
+          "problem",
+          "impact",
+          "recommendation",
+          "confidence",
+          "sourceEvidence",
+          "reportedBy"
+        ]
+      }
+    },
+    "threadActions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "threadId": {
+            "type": "string"
+          },
+          "commentId": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "resolve",
+              "comment-only"
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "reportedBy": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "threadId",
+          "commentId",
+          "action",
+          "body",
+          "reason",
+          "reportedBy"
+        ]
+      }
+    }
+  },
+  "required": [
+    "summary",
+    "sourceModels",
+    "riskScore",
+    "riskLevel",
+    "verdict",
+    "consensusNotes",
+    "positiveFindings",
+    "findings",
+    "threadActions"
+  ]
+}

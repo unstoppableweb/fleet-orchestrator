@@ -1,0 +1,16 @@
+{
+  "_comment": "Copy to config.json and edit. Keys in config.json replace these defaults, one level deep. Keys that start with _ are notes.",
+  "titles": {
+    "_comment": "Python regular expressions, matched case-insensitively against fleet session titles. Name your sessions so these match.",
+    "reviewer": ["^review(?! (track|step))", "review run"],
+    "review_child": ["^review (track|step)"],
+    "single": ["^gate\\b", "^model read\\b"]
+  },
+  "limits": {
+    "_comment": "Starting guesses, not measured values for your machine: calibrate them after you watch your machine for some days. null means: derive from the hardware. max_load5 null = number of cores. max_heavy_jobs null = min(RAM in GB / 16, cores / 4), at least 1.",
+    "max_load5": null,
+    "min_free_percent": 25,
+    "max_compressed_percent": 35,
+    "max_heavy_jobs": null
+  }
+}

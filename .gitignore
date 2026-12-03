@@ -1,0 +1,30 @@
+# These rules are for a clone of the PUBLIC reference. Your private orchestrator repository is a
+# separate repository with its own rules: it tracks SETUP.md, the filled config, the queue and
+# repository skills (GETTING-STARTED Step 0).
+.DS_Store
+
+# Your user's setup record and board instructions
+SETUP*
+board-instructions*
+
+# Local-only files
+local/
+
+# Orchestrator scratch
+runs/*
+!runs/README.md
+
+# Filled config copies (the .example.md templates stay)
+config/*
+!config/*.example.md
+
+# Real queue items, also in nested folders such as queue/done/
+queue/**
+!queue/README.md
+!queue/example-item.md
+
+# Repository skills and the links that scripts/link-skills.sh makes (their names can name a repository)
+plugin/skills/*-dev/
+!plugin/skills/repo-dev/
+.claude/skills/
+.agents/skills/

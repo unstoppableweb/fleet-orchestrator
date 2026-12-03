@@ -1,0 +1,8 @@
+{
+  "routes": {
+    "unrelated": [{"kind":"fleet","session":"ses_orch","wake":["idle","parked"],"content":"notice"}],
+    "worker": [
+      {"kind":"fleet","session":"ses_first","wake":["running","idle","parked","stopped"],"content":"summary","quiet_secs":30,"format":"json","escalate_to":"human","state":"ok","id":"channel_1"}
+    ]
+  }
+}

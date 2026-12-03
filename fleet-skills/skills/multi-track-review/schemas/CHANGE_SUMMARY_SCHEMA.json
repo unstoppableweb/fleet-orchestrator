@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "summary": {
+      "type": "string"
+    },
+    "majorAreas": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "reviewHotspots": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "summary",
+    "majorAreas",
+    "reviewHotspots"
+  ]
+}

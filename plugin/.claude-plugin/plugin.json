@@ -1,0 +1,6 @@
+{
+  "name": "fleet-orchestrator",
+  "version": "0.1.0",
+  "description": "Skills for an orchestrator agent that drives coding agents through fleet-rs and fleet-board: fan-out, briefs, review gates, project leads and integration.",
+  "keywords": ["fleet", "orchestration", "delegation", "review", "kanban"]
+}

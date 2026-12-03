@@ -1,0 +1,14 @@
+{
+  "name": "fleet-skills",
+  "version": "0.1.1",
+  "description": "Shipping skills for coding agents that fleet-rs runs in git worktrees: a single-PR speed run, a phased speed run, a mini swarm run from a worktree, merging a stack of PRs, and a multi-track code review.",
+  "license": "MIT",
+  "keywords": [
+    "fleet",
+    "review",
+    "delegation",
+    "swarm",
+    "speed-run",
+    "pull-requests"
+  ]
+}

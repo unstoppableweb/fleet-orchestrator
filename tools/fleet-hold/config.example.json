@@ -1,0 +1,8 @@
+{
+  "_comment": "Copy to config.json and edit. Keys in config.json replace these. self = the orchestrator session that a hold never selects unless you pass --include-self.",
+  "self": {
+    "title": "ORCHESTRATOR",
+    "project": "orchestrator"
+  },
+  "hold_message": "Finish the current command. Write a short state note where your team tracks work. Start nothing new. End your turn."
+}

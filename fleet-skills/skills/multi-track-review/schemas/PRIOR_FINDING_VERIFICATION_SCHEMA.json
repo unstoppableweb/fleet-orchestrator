@@ -1,0 +1,71 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "priorFindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "threadId": {
+            "type": "string"
+          },
+          "commentId": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "filePath": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "fixed",
+              "rejected",
+              "unverified"
+            ]
+          },
+          "humanDisposition": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "defectId": {
+            "type": "string"
+          },
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "factual_rejection",
+              "duplicate",
+              "policy_resolution",
+              "design_correction",
+              "runtime_correction",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "threadId",
+          "commentId",
+          "filePath",
+          "title",
+          "status",
+          "humanDisposition",
+          "evidence",
+          "defectId"
+        ]
+      },
+      "minItems": 1
+    }
+  },
+  "required": [
+    "priorFindings"
+  ]
+}

@@ -1,0 +1,10 @@
+[
+  {"id": "ses_example1", "title": "review: example-project PR 12", "state": {"state": "idle"}, "depth": 0},
+  {"id": "ses_example2", "title": "review track: correctness", "parent": "ses_example1", "state": {"state": "running"}, "depth": 1},
+  {"id": "ses_example3", "title": "review step: validate", "parent": "ses_example2", "state": {"state": "running"}, "depth": 2},
+  {"id": "ses_example4", "title": "review: example-project PR 13", "state": {"state": "idle"}, "depth": 0},
+  {"id": "ses_example5", "title": "review track: security", "parent": "ses_example4", "state": {"state": "idle"}, "depth": 1},
+  {"id": "ses_example6", "title": "Gate: example-project PR 14", "state": {"state": "running"}, "depth": 0},
+  {"id": "ses_example7", "title": "session-a: build a feature", "state": {"state": "running"}, "depth": 0},
+  {"id": "ses_example8", "title": "Model read: plan check", "state": {"state": "parked"}, "depth": 0}
+]

@@ -1,0 +1,146 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "label": {
+      "type": "string"
+    },
+    "reviewedRevision": {
+      "type": "string"
+    },
+    "tier": {
+      "type": "string",
+      "enum": [
+        "full",
+        "standard",
+        "subset"
+      ]
+    },
+    "tierReason": {
+      "type": "string"
+    },
+    "ruleTier": {
+      "type": "string",
+      "enum": [
+        "full",
+        "standard"
+      ]
+    },
+    "ruleReason": {
+      "type": "string"
+    },
+    "shadow": {
+      "type": "boolean"
+    },
+    "tracksListIgnored": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "includesTrackSteps": {
+      "type": "boolean"
+    },
+    "reviewer": {
+      "anyOf": [
+        {
+          "$ref": "STEP_COST_RECORD.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reviewerSelf": {
+      "$ref": "AGENT_SELF.json"
+    },
+    "verification": {
+      "anyOf": [
+        {
+          "$ref": "STEP_COST_RECORD.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "tracks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "track": {
+            "type": "string"
+          },
+          "agent": {
+            "$ref": "STEP_COST_RECORD.json"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "STEP_COST_RECORD.json"
+            }
+          },
+          "usageTotal": {
+            "type": "object"
+          },
+          "elapsedMsTotal": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "track",
+          "agent",
+          "steps",
+          "usageTotal",
+          "elapsedMsTotal"
+        ]
+      }
+    },
+    "usageTotal": {
+      "type": "object"
+    },
+    "wallMs": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "retries": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "relaunches": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "failedAttempts": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "recordsWithoutUsage": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "label",
+    "reviewedRevision",
+    "tier",
+    "tierReason",
+    "ruleTier",
+    "ruleReason",
+    "shadow",
+    "reviewer",
+    "verification",
+    "tracks",
+    "usageTotal",
+    "wallMs",
+    "retries",
+    "relaunches",
+    "recordsWithoutUsage"
+  ]
+}

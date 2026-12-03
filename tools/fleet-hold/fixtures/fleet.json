@@ -1,0 +1,20 @@
+{
+  "projects": [
+    {"id":"prj_orch","slug":"orchestrator"},
+    {"id":"prj_demo","slug":"demo"}
+  ],
+  "sessions": [
+    {"id":"ses_orch","root":"ses_orch","title":"ORCHESTRATOR","harness":{"kind":"claude"},"state":{"state":"idle"},"project_id":"prj_orch","worktree_id":"wt_orch"},
+    {"id":"ses_first","root":"ses_first","title":"Work lead","harness":{"kind":"claude"},"state":{"state":"running"},"project_id":"prj_demo"},
+    {"id":"ses_second","root":"ses_first","parent":"ses_first","title":"Work track","harness":{"kind":"claude"},"state":{"state":"idle"},"project_id":"prj_demo"},
+    {"id":"ses_bg","root":"ses_first","parent":"ses_first","title":"Work background","harness":{"kind":"claude"},"state":{"state":"idle"},"project_id":"prj_demo","background":true},
+    {"id":"ses_approval","root":"ses_first","parent":"ses_first","title":"Work approval","harness":{"kind":"claude"},"state":{"state":"awaiting_approval"},"project_id":"prj_demo"},
+    {"id":"ses_codex","root":"ses_first","parent":"ses_first","title":"Work Codex","harness":{"kind":"codex"},"state":{"state":"idle"},"project_id":"prj_demo"},
+    {"id":"ses_acp","root":"ses_acp","title":"Work ACP","harness":{"kind":"acp"},"state":{"state":"idle"},"project_id":"prj_demo"},
+    {"id":"ses_keep","root":"ses_keep","title":"Work exception","harness":{"kind":"claude"},"state":{"state":"idle"},"project_id":"prj_demo"},
+    {"id":"ses_keepchild","root":"ses_keep","parent":"ses_keep","title":"Work exception child","harness":{"kind":"claude"},"state":{"state":"idle"},"project_id":"prj_demo"},
+    {"id":"ses_keepsibling","root":"ses_keep","parent":"ses_keep","title":"Work exception sibling","harness":{"kind":"claude"},"state":{"state":"idle"},"project_id":"prj_demo"},
+    {"id":"ses_other","root":"ses_other","title":"Work other project","harness":{"kind":"claude"},"state":{"state":"idle"},"project_id":"prj_other"},
+    {"id":"ses_stopped","root":"ses_first","parent":"ses_first","title":"Work stopped","harness":{"kind":"claude"},"state":{"state":"stopped"},"project_id":"prj_demo"}
+  ]
+}

@@ -1,0 +1,111 @@
+# The supervisor's map of your orchestration. README.md explains every check.
+# Copy this file to orchestration.yaml and edit the copy. Git ignores orchestration.yaml.
+# The supervisor refuses to run on this file, and on any map that still has a ses_example… id.
+# Durations: 90s, 30m, 6h, 1d. Severities: info, warn, error, critical.
+version: 1
+interval: 5m            # one loop every interval
+command_timeout: 30s    # the supervisor stops waiting for a fleet or board CLI call after this long. It sends no signal:
+                        # the call runs on, and later calls to that CLI fail at once until it ends
+lock_port: 47391        # single-instance lock: a loopback port that only one supervisor can hold
+
+paths:
+  # The supervisor runs outside fleet (from a service manager). It finds the CLIs by absolute path and
+  # gives them only HOME, PATH, LANG, USER, TMPDIR, BOARD_NOTICE=0, FLEETD_BIN and BOARDD_BIN (a path that
+  # does not exist, so a daemon start through them fails), the two data roots below when set and, for
+  # board calls, BOARD_AGENT.
+  # Leave these out to use .local/bin/fleet and .cargo/bin/board in the home folder, and a default PATH.
+  # fleet: /absolute/path/to/fleet
+  # board: /absolute/path/to/board
+  # path: /usr/local/bin:/usr/bin:/bin
+  # Set these when your fleet or board uses a data root that is not the default. Without them the CLIs
+  # use their default roots, and the supervisor could read (and report on) another installation.
+  # fleet_home: /absolute/path/to/fleet-root    # passed as FLEET_HOME
+  # board_home: /absolute/path/to/board-root    # passed as BOARD_HOME
+
+board:
+  slug: health          # the only board it writes to (README.md, "Set up the health board")
+  identity: supervisor  # it writes as this board identity, and only to tasks it created
+  user: user-example    # required: your user's board handle; waits on this handle are counted
+  delivery_read: self   # self (default): read only as the supervisor identity (it sees only identities that share a board with it).
+                        # admin: read other identities' delivery health as the local administrator (a read, but a
+                        # privileged one). admin needs delivery_read_reason, for example:
+  # delivery_read_reason: "The seats' identities share no board with the supervisor."
+
+reports:
+  include_titles: false  # false (default): the daily and weekly reports list session ids and counts, never
+                         # session titles. true copies titles of sessions outside the map onto the health board.
+
+lifecycle:
+  open_after_loops: 2           # a condition must hold this many loops before a task opens (flap guard)
+  open_after_loops_critical: 1  # the same for critical findings
+  clear_after_loops: 2          # ... and be absent this many loops in a row before the task moves to Resolved
+  still_open_comment: 6h        # at most one "still open" note per this interval
+  max_new_per_loop: 5           # cap on new issue tasks per loop (reports are not counted); the rest wait for the next loop
+  dismissed_quiet: 7d           # a Dismissed key stays quiet until it clears and comes back, or for this long (left out: no time limit)
+
+machine:
+  enabled: true
+  awaiting_approval_after: 30m  # any session (not only seats) in awaiting_approval this long
+  severity: warn
+
+config_review:
+  enabled: true
+  at: "09:00"                   # local time; one config.review task per day
+  long_running_after: 24h       # list live top-level sessions older than this that are not in the map
+
+hygiene:
+  enabled: true
+  weekday: mon
+  at: "09:30"                   # local time; one hygiene.sessions task per week
+  stopped_after: 7d             # list stopped sessions with no activity for this long
+  attach_over: 20               # above this many, the task lists the oldest; the full list is a local CSV in state/reports/
+  exempt: []                    # sessions never listed, for example: - { session: ses_example9, reason: "kept on purpose" }
+
+board_checks:
+  enabled: true
+  skip: []                      # board slugs to leave out (the health board is always left out)
+  defaults:
+    stale_after: 24h            # board.stale: In Progress or In Review tasks with no activity this long
+    stale_severity: warn
+    triage_after: 12h           # board.triage: items in Triage this long
+    user_wait_after: 24h        # board.user_waits: waits on board.user this old (info)
+    disabled_owner: true        # board.disabled_owner: open tasks owned by a disabled or expired identity
+  boards:                       # per-board overrides of the defaults
+    example-board: { stale_after: 48h }
+
+# Defaults for every seat: only these keys (and delivery) are inherited. A seat's own keys replace them.
+# schedule and background are per seat only.
+seat_defaults:
+  ok_states: [running, idle, parked]   # states that are fine
+  fail_states: [failed, stopped]       # states that are an error (fail_severity)
+  fail_severity: error
+  awaiting_approval_after: 30m         # session.approval: the seat waits on a tool approval this long
+  quiet_skip_states: []                # no quiet check while the seat is in these states
+  quiet:                               # session.quiet: no activity this long; the highest threshold passed wins
+    - { after: 12h, severity: warn }
+    - { after: 48h, severity: error }
+
+# One entry per long-running session that must stay healthy. Find ids with `fleet --json session list`.
+seats:
+  - name: orchestrator          # lower case; issue keys use it (for example session.quiet:orchestrator)
+    session: ses_example1       # the seat's fleet session id
+    identity: orchestrator      # optional: its board identity (turns on the identity and delivery checks)
+    role: plans, briefs and integrates the work
+
+  - name: lead-example
+    session: ses_example2
+    identity: lead-example
+    role: runs one area of work
+    quiet: [{ after: 6h, severity: warn }]   # replaces seat_defaults.quiet ([] = no quiet check)
+    schedule:                   # optional: the seat must keep a self-scheduled send pending
+      within: 45m               # a pending send must be due within this long
+      match: "[lead-example tick]"  # optional: text the scheduled send must contain
+      skip_when_state: [running]    # not checked while the seat is in these states
+      severity: error
+    background: { states: [running] }  # optional: background work must exist while the seat is in these states
+    delivery: { max_age: 24h }  # optional: warn when the last board delivery is older than this (off by default)
+
+  - name: worker-example
+    session: ses_example3
+    role: a long-lived helper with no board identity
+    enabled: false              # kept in the map, not checked; its open issues resolve

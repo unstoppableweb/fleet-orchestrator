@@ -1,0 +1,6 @@
+{
+  "name": "fleet-git",
+  "version": "0.1.0",
+  "description": "Pull-request commands and git conventions for coding agents that fleet runs: open, merge, review comments, CI checks and merge conflicts, with git and gh only.",
+  "keywords": ["git", "github", "pull-request", "fleet"]
+}

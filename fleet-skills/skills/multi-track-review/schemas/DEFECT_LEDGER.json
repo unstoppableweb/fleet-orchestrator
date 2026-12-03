@@ -1,0 +1,86 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "run": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "reviewedRevision": {
+      "type": "string"
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "candidateId": {
+            "type": "string"
+          },
+          "track": {
+            "type": "string"
+          },
+          "trackOutcome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "finding",
+              "rejected_in_validation",
+              "dropped_in_finalize",
+              "missing_from_validation",
+              "not_validated",
+              null
+            ]
+          },
+          "defectId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reusedFrom": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "critical",
+              "important",
+              "minor",
+              null
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "candidateId",
+          "track",
+          "trackOutcome",
+          "defectId",
+          "reusedFrom",
+          "severity",
+          "reason"
+        ]
+      }
+    }
+  },
+  "required": [
+    "run",
+    "reviewedRevision",
+    "entries"
+  ]
+}

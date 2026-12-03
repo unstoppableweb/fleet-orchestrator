@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template for a launchd user agent. scripts/render-plist.sh fills every placeholder (the names in double underscores).
+     launchd opens StandardOutPath and StandardErrorPath itself, before the supervisor starts, and follows links.
+     The supervisor's own file checks cannot protect these two files. render-plist.sh checks the folder once. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>__LABEL__</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__BUN__</string>
+    <string>run</string>
+    <string>__SUPERVISOR_DIR__/src/main.ts</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__SUPERVISOR_DIR__</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>__HOME__</string>
+    <key>PATH</key>
+    <string>__PATH__</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>60</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>LowPriorityIO</key>
+  <true/>
+  <key>Nice</key>
+  <integer>10</integer>
+  <key>StandardOutPath</key>
+  <string>__LOG_DIR__/service.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>__LOG_DIR__/service.err.log</string>
+</dict>
+</plist>

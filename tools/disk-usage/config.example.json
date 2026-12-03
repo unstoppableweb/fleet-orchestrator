@@ -1,0 +1,20 @@
+{
+  "_comment": "Copy to config.json and edit. Keys in config.json replace these keys (one level deep; a categories list replaces the whole list).",
+  "categories": [
+    {"name": "target-dirs", "parts": ["target"], "_comment": "Any path with a component named target (build output)."},
+    {"name": "node_modules", "parts": ["node_modules"]},
+    {"name": "git-metadata", "parts": [".git"]},
+    {"name": "worktrees", "paths": ["~/.fleet/worktrees"], "_comment": "fleet's default worktree folder. Change it if you use another data root."},
+    {"name": "caches", "paths": ["~/.cache", "~/Library/Caches", "~/.cargo/registry", "~/.npm"]},
+    {"name": "temp", "paths": ["/private/tmp", "/tmp", "/var/tmp"]}
+  ],
+  "other_category": "other",
+  "_categories": "First match wins. parts = a path component name, at any depth. paths = an absolute prefix; ~ is expanded; a trailing * matches any prefix. Rules use paths only and never read file contents.",
+  "check": {
+    "path": "~",
+    "warn_free_percent": 20,
+    "stop_free_percent": 10,
+    "_comment": "check.py: path = a folder on the disk that holds your worktrees and build output."
+  },
+  "reports_dir": "reports"
+}

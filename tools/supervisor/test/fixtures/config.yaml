@@ -1,0 +1,28 @@
+# Test map: invented seats only; shapes follow orchestration.example.yaml.
+version: 1
+interval: 5m
+paths: { fleet: /fake/fleet, board: /fake/board, path: /usr/bin:/bin, home: /fake/home }
+board: { slug: health, identity: supervisor, user: user-example }
+lifecycle: { open_after_loops: 2, open_after_loops_critical: 1, clear_after_loops: 2, still_open_comment: 6h, max_new_per_loop: 5, dismissed_quiet: 7d }
+machine: { enabled: true, awaiting_approval_after: 30m, severity: warn }
+config_review: { enabled: true, at: "09:00", long_running_after: 24h }
+hygiene: { enabled: true, weekday: mon, at: "09:30", stopped_after: 7d, attach_over: 2, exempt: [{ session: ses_testk, reason: keep }] }
+board_checks:
+  defaults: { stale_after: 48h, stale_severity: warn, triage_after: 24h, user_wait_after: 48h, disabled_owner: true }
+  boards: { quiet: { stale_after: 1000h } }
+seat_defaults:
+  quiet: [{ after: 12h, severity: warn }, { after: 48h, severity: error }]
+seats:
+  - { name: lead-a, session: ses_testa, identity: lead-a, role: lead, background: { states: [running] } }
+  - name: ticker-a
+    session: ses_testb
+    role: ticker
+    quiet: [{ after: 2h, severity: warn }]
+    schedule: { within: 45m, match: "[tick]", skip_when_state: [running], severity: error }
+  - { name: gone, session: ses_testc, role: gone }
+  - { name: broken, session: ses_testd, role: broken }
+  - { name: approver, session: ses_teste, role: approver }
+  - { name: mismatch, session: ses_testf, identity: mis-id, role: mismatch }
+  - { name: unreach, session: ses_testg, identity: unreach-id, role: unreach }
+  - { name: old, session: ses_testh, identity: old-id, role: old, schedule: { within: 30m, severity: warn } }
+  - { name: frozen, session: ses_testi, role: frozen, enabled: false }

@@ -1,0 +1,386 @@
+{
+ "sessions": {
+  "ses_testa": {
+   "id": "ses_testa",
+   "root": "ses_testa",
+   "depth": 0,
+   "title": "Lead A",
+   "state": {
+    "state": "running"
+   },
+   "created_at": 1915786800000,
+   "last_active_at": 1916100000000,
+   "background": null,
+   "pending_approvals": []
+  },
+  "ses_testb": {
+   "id": "ses_testb",
+   "root": "ses_testb",
+   "depth": 0,
+   "title": "Ticker A",
+   "state": {
+    "state": "parked"
+   },
+   "created_at": 1915786800000,
+   "last_active_at": 1916146200000,
+   "background": null,
+   "pending_approvals": []
+  },
+  "ses_testc": {
+   "missing": true
+  },
+  "ses_testd": {
+   "id": "ses_testd",
+   "root": "ses_testd",
+   "depth": 0,
+   "title": "Broken",
+   "state": {
+    "state": "failed"
+   },
+   "created_at": 1915786800000,
+   "last_active_at": 1916143200000,
+   "background": null,
+   "pending_approvals": []
+  },
+  "ses_teste": {
+   "id": "ses_teste",
+   "root": "ses_teste",
+   "depth": 0,
+   "title": "Approver",
+   "state": {
+    "state": "awaiting_approval"
+   },
+   "created_at": 1915786800000,
+   "last_active_at": 1916139600000,
+   "background": null,
+   "pending_approvals": [
+    {
+     "id": "apr_1"
+    }
+   ]
+  },
+  "ses_testf": {
+   "id": "ses_testf",
+   "root": "ses_testf",
+   "depth": 0,
+   "title": "Mismatch",
+   "state": {
+    "state": "idle"
+   },
+   "created_at": 1915786800000,
+   "last_active_at": 1916146500000,
+   "background": null,
+   "pending_approvals": []
+  },
+  "ses_testg": {
+   "id": "ses_testg",
+   "root": "ses_testg",
+   "depth": 0,
+   "title": "Unreach",
+   "state": {
+    "state": "idle"
+   },
+   "created_at": 1915786800000,
+   "last_active_at": 1916146500000,
+   "background": null,
+   "pending_approvals": []
+  },
+  "ses_testh": {
+   "id": "ses_testh",
+   "root": "ses_testh",
+   "depth": 0,
+   "title": "Old id",
+   "state": {
+    "state": "idle"
+   },
+   "created_at": 1915786800000,
+   "last_active_at": 1916146500000,
+   "background": [
+    {
+     "id": "bg1",
+     "kind": "shell",
+     "description": "watch",
+     "started_at": 1916143200000
+    }
+   ],
+   "pending_approvals": []
+  }
+ },
+ "scheduled": [
+  {
+   "id": "sch_1",
+   "session": "ses_testb",
+   "due_at": 1916157600000,
+   "state": "pending",
+   "created_at": 1916146740000,
+   "input": {
+    "content": [
+     {
+      "type": "text",
+      "text": "[tick] monitor pass"
+     }
+    ]
+   }
+  },
+  {
+   "id": "sch_2",
+   "session": "ses_testh",
+   "due_at": 1916147100000,
+   "state": "pending",
+   "created_at": 1916146740000,
+   "input": {
+    "content": [
+     {
+      "type": "text",
+      "text": "other"
+     }
+    ]
+   }
+  }
+ ],
+ "failed_send": {
+  "id": "sch_0",
+  "session": "ses_testb",
+  "due_at": 1916145000000,
+  "state": "failed",
+  "created_at": 1916143200000,
+  "error": {
+   "code": "conflict",
+   "message": "session is already running a turn; to add this message use steer"
+  },
+  "input": {
+   "content": [
+    {
+     "type": "text",
+     "text": "[tick] monitor pass"
+    }
+   ]
+  }
+ },
+ "awaiting": [
+  {
+   "id": "ses_teste",
+   "root": "ses_teste",
+   "depth": 0,
+   "title": "Approver",
+   "state": {
+    "state": "awaiting_approval"
+   },
+   "created_at": 1915786800000,
+   "last_active_at": 1916139600000,
+   "background": null,
+   "pending_approvals": []
+  },
+  {
+   "id": "ses_testx",
+   "root": "ses_testx",
+   "depth": 2,
+   "title": "Stray step",
+   "state": {
+    "state": "awaiting_approval"
+   },
+   "created_at": 1915786800000,
+   "last_active_at": 1916136000000,
+   "background": null,
+   "pending_approvals": []
+  },
+  {
+   "id": "ses_testy",
+   "root": "ses_testy",
+   "depth": 1,
+   "title": "Fresh step",
+   "state": {
+    "state": "awaiting_approval"
+   },
+   "created_at": 1915786800000,
+   "last_active_at": 1916146500000,
+   "background": null,
+   "pending_approvals": []
+  }
+ ],
+ "boards": [
+  {
+   "id": "brd_w",
+   "slug": "work"
+  },
+  {
+   "id": "brd_h",
+   "slug": "health"
+  },
+  {
+   "id": "brd_q",
+   "slug": "quiet"
+  }
+ ],
+ "agents": {
+  "lead-a": {
+   "name": "lead-a",
+   "kind": "agent",
+   "state": "active",
+   "delivery": {
+    "reachable": true,
+    "state": "ok",
+    "last": {
+     "result": "delivered",
+     "at": 1916143200000
+    }
+   },
+   "delivery_channels": [
+    {
+     "kind": "fleet",
+     "session": "ses_testa",
+     "state": "ok"
+    }
+   ]
+  },
+  "mis-id": {
+   "name": "mis-id",
+   "kind": "agent",
+   "state": "active",
+   "delivery": {
+    "reachable": true,
+    "state": "ok",
+    "last": {
+     "result": "delivered",
+     "at": 1916143200000
+    }
+   },
+   "delivery_channels": [
+    {
+     "kind": "fleet",
+     "session": "ses_testz",
+     "state": "ok"
+    }
+   ]
+  },
+  "unreach-id": {
+   "name": "unreach-id",
+   "kind": "agent",
+   "state": "active",
+   "delivery": {
+    "reachable": false,
+    "state": "degraded",
+    "last": {
+     "result": "dead",
+     "at": 1916139600000
+    }
+   },
+   "delivery_channels": [
+    {
+     "kind": "fleet",
+     "session": "ses_testg",
+     "state": "degraded"
+    }
+   ]
+  },
+  "old-id": {
+   "name": "old-id",
+   "kind": "agent",
+   "state": "disabled",
+   "delivery": null,
+   "delivery_channels": []
+  }
+ },
+ "active": [
+  {
+   "id": "tsk_w1",
+   "number": 1,
+   "board_id": "brd_w",
+   "title": "Fresh work",
+   "status_category": "active",
+   "created_at": 1915786800000,
+   "updated_at": 1916143200000,
+   "owner": {
+    "name": "lead-a"
+   },
+   "owner_active_at": 1916143200000
+  },
+  {
+   "id": "tsk_w2",
+   "number": 2,
+   "board_id": "brd_w",
+   "title": "Old work",
+   "status_category": "active",
+   "created_at": 1915786800000,
+   "updated_at": 1915930800000,
+   "status_changed_at": 1915894800000,
+   "owner": {
+    "name": "lead-a"
+   },
+   "owner_active_at": 1915966800000
+  },
+  {
+   "id": "tsk_w3",
+   "number": 3,
+   "board_id": "brd_w",
+   "title": "PRIVATE: secret thing",
+   "status_category": "review",
+   "created_at": 1915786800000,
+   "updated_at": 1915822800000
+  },
+  {
+   "id": "tsk_h1",
+   "number": 9,
+   "board_id": "brd_h",
+   "title": "health issue",
+   "status_category": "active",
+   "created_at": 1915786800000,
+   "updated_at": 1915822800000
+  }
+ ],
+ "triage": {
+  "work": [
+   {
+    "id": "tsk_w4",
+    "number": 4,
+    "board_id": "brd_w",
+    "title": "New request",
+    "status_category": "backlog",
+    "created_at": 1916038800000,
+    "updated_at": 1916038800000
+   }
+  ],
+  "quiet": []
+ },
+ "waits": [
+  {
+   "id": "tsk_w5",
+   "number": 5,
+   "board_id": "brd_w",
+   "title": "Owner decision",
+   "status_category": "active",
+   "created_at": 1915786800000,
+   "updated_at": 1915930800000,
+   "waiting_on": {
+    "name": "user-example"
+   },
+   "waiting_since": 1915930800000
+  }
+ ],
+ "disabled_owned": [
+  {
+   "id": "tsk_w6",
+   "number": 6,
+   "board_id": "brd_w",
+   "title": "Orphan",
+   "status_category": "active",
+   "created_at": 1915786800000,
+   "updated_at": 1916110800000,
+   "owner": {
+    "name": "old-id"
+   }
+  },
+  {
+   "id": "tsk_w7",
+   "number": 7,
+   "board_id": "brd_w",
+   "title": "Done orphan",
+   "status_category": "done",
+   "created_at": 1915786800000,
+   "updated_at": 1916110800000,
+   "owner": {
+    "name": "old-id"
+   }
+  }
+ ]
+}

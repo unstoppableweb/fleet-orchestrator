@@ -1,0 +1,5 @@
+orchestration.yaml
+state/
+logs/
+*.log
+node_modules/
