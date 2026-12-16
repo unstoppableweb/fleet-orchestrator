@@ -69,7 +69,19 @@ Worker notices are the primary signal. They do not cover a worker that stops wit
 plugin/skills/fleet-orchestration/scripts/wait-any-settled.sh 120 6600 1800 <ses> [<ses>...]
 ```
 
-- **Exit codes:** 0 = one root's tree is quiet (every session idle, parked, stopped or failed, no session with background work, no queued or running delegation; it prints `settled: <ses>`); 3 = a session in a watched tree waits on an approval (`approval: <ses>`); 2 = a root is missing or failed; 4 = timeout (start it again); 1 = bad arguments. Tree output that does not name the root counts as busy, so a fleet version with another tree format never settles: check `fleet session tree <ses> --json` once on your version.
+- **Exit codes**
+
+  | Code | Result |
+  |---|---|
+  | 0 | A tree stayed quiet after it was busy. Read the root's transcript and PR. |
+  | 1 | Invalid arguments. Check the command. |
+  | 2 | A root failed. Read its transcript. |
+  | 3 | A session in a watched tree waits for approval. Check the request. |
+  | 4 | The watcher timed out. Start it again. |
+  | 5 | A root is missing from the session list. Check the ID before you restart the watcher. |
+
+- A quiet tree has only idle, parked, stopped or failed sessions. It has no background work or live or queued delegations.
+- If the tree output omits the root, the watcher counts it as busy. Check the format with `fleet session tree <ses> --json`.
 - Start it again each time it exits, with the current set of roots, and after any restart of your own session. Background commands end with the session that started them.
 - **Blind spots:** it fires only for a root that it saw busy during this run. A worker that was already idle when you started it never fires. On resume, read each idle root's transcript tail yourself. A quiet tree is not a finished task: read the transcript tail and the PR.
 - **Scripts:** the tests for the scripts are in `scripts/tests/` (fake CLIs only): `bash scripts/tests/test-scripts.sh`, `bash scripts/tests/test-verify-branch.sh` and `bash scripts/tests/test-ci-check.sh`. Every numeric argument must be plain digits: the scripts refuse anything else before any arithmetic.
@@ -107,7 +119,7 @@ The worker starts with **nothing**: not your context and not the conversation. A
 - **Scope fence**: which files are the worker's own, and what to flag instead of fixing.
 - **Verification commands, exactly**, from the repository's `repo-dev` skill (copy the template in `plugin/skills/repo-dev/`).
 - **How to ship**: the shipping skill and the merge mode. The worker skills (speed run, phased speed run, mini swarm, multi-track review) come from the worker skills plugin [`fleet-skills/`](../../../fleet-skills/) in this repository. Some of these skills run only when the user asked for them. Name your user's grant for this task and its scope (push, open a PR, merge, or stop at merge-ready) only when they gave it. Approval of a merge policy in setup is not a grant to ship a task. Without a grant, the brief does not use those skills.
-- **The review-run limit**, as the worker rules state it, with the values your user set (`SETUP.md`).
+- **The review-run limit and blocking-finding rule** in the worker rules, with the values your user set (`SETUP.md`).
 - **Deliverable**: the PR (merged or merge-ready), its review score, and a report with a verification record.
 - **The hard rules** that apply (no GUI windows, no secrets, no deletes outside the worktree).
 
@@ -172,7 +184,7 @@ With the management MCP (an MCP example, not a CLI command), `fleet_session_wait
 - **Do not poll.** Use background `--wait`, `fleet_session_wait`, the watcher scripts, or `fleet watch --session <ses> --json`.
 - **Approvals.** Check `fleet session list --state awaiting-approval --json` when a worker seems quiet. Answer with `fleet session approve <ses> <req>` or `fleet session deny <ses> <req> -m "<why>"`. Approve what falls inside the worker's own task and worktree; send anything else to your user. Never let a script answer approvals.
 - **Course-correct.** `fleet session send` is refused while a turn runs. Use `fleet session send <ses> - --steer` on a harness that supports steering, or interrupt and then send.
-- **Deliver to a busy session:** `plugin/skills/fleet-orchestration/scripts/deliver-when-idle.sh <ses> <message-file>` in the background sends once the turn ends. It sends a snapshot of the file and prints its idempotency key; to run it again for the same message, pass that key in `DELIVER_KEY`.
+- **Deliver to a busy session.** Run `plugin/skills/fleet-orchestration/scripts/deliver-when-idle.sh <ses> <message-file>` in the background. It takes a snapshot and sends it when the session is idle or parked. Exit 0 means the daemon accepted the message. A queued receipt confirms acceptance only. Exit 1 means failure or invalid input. The script stops at once on a permanent refusal. Exit 4 means the script timed out. If you run it again for the same message, use the printed key in `DELIVER_KEY`.
 - **`idle` with background work is not done.** The agent waits on its own background job. Wait for its next turn.
 - **Stalled plan-mode step.** A read-only step in `plan` mode can call its plan-exit tool and then wait for an approval that nobody gives. Interrupt it (`fleet session interrupt <ses>`), then tell it to finish its step without leaving plan mode.
 - **Load stays high.** `plugin/skills/fleet-orchestration/scripts/wait-load-high.sh <threshold> <minutes> <max_s>` exits 0 when the 5-minute load stays above the threshold. Then steer heavy workers to finish their current step and hold builds; release them when the load drops. `plugin/skills/fleet-orchestration/scripts/park-tree-when-settled.sh <root>` parks a whole tree once nothing in it runs (for a pause or a restart your user asked for).
@@ -195,8 +207,8 @@ With the management MCP (an MCP example, not a CLI command), `fleet_session_wait
 The worker's speed run lands its own PR, or leaves it merge-ready with `--no-merge`. What is left for you:
 
 - **Merge by the repository's rule** (your `repo-dev` skill, your copy of `config/repos.example.md`, and `AGENTS.md`, "6. Integrate and verify"): through the merge queue when the repository has one, never with `--admin`. Every merge binds the reviewed or approved head: `gh pr merge <PR> --auto --match-head-commit <sha>`. If the head changed after the approval, the approval is void. If your user must approve a merge, move the task to the approval status and post the wait first.
-- **Verify the integration branch** after merges. Send batches ("verify `<branch>` at `<sha>`, covering PRs a and b") to the verification worker ([references/verify-worker.md](references/verify-worker.md)), which runs `verify-branch.sh` (local checks only), and read its verdict. Run `ci-check.sh` yourself, in your trusted session, for the same SHA. GREEN needs exit 0 from both. Never run the full check in your user's own checkout.
-- **Watch CI** on the merge commit (`gh run watch <id> --exit-status`), and report each job.
+- **Verify the integration branch** after merges. Check each batch's included commits in your trusted checkout. Use the [verification worker](references/verify-worker.md) for the local checks. Run `ci-check.sh` in your trusted session for the same target SHA. GREEN needs exit 0 from both scripts. Never run the full check in your user's own checkout.
+- **Watch CI** on the merge commit. Use the long interval in [the cookbook](references/cookbook.md#watch-ci). Report each job.
 - **Flaky tests.** A failure that passes alone still goes to the worker that owns that area, as its own small PR. A content or state assertion (a wrong value, not a timeout) may be a real race until its owner shows otherwise.
 - **Daemon changes** take effect only after your user rebuilds and restarts the daemon. Say "needs a rebuild" on the task, and do not test a feature against an installed daemon that lacks it.
 

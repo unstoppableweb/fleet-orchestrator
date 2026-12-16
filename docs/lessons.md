@@ -405,3 +405,30 @@ The rules in [AGENTS.md](../AGENTS.md) win if a lesson here seems to disagree wi
     Situation: another agent says a hold can end.
     Rule: release it only when the condition your user named is met, or your user says so.
     Why: an agent's "done" may not be the condition your user meant.
+
+## CI, shared configuration and interrupted reviews
+
+78. **Check that a CI-only test ran on the PR's head.**
+    Situation — A PR cites a test that runs only in CI.
+    Rule — Check that the cited test ran on that exact head. Read its result before you score the review or ask for approval. Link to the run. Request an early run if the usual run starts after the review.
+    Why — A test in the diff or a skipped job gives no result for that head.
+
+79. **Shared script output is part of its interface.**
+    Situation — You change the format of text, a file name or a path that a shared script produces.
+    Rule — Find the callers, including callers in other repositories. Keep the old format working or migrate the callers to a supported interface. Tell callers about the change.
+    Why — A caller that expects the old format can fail or read the wrong value.
+
+80. **Stop a board instruction update if text extraction fails.**
+    Situation — A script reads and edits board instructions before it posts the replacement.
+    Rule — Read the raw instructions. Stop before the update if any read or edit fails. Check that each expected replacement occurred. Reject empty or unexpectedly short output. Compare the revisions after the update.
+    Why — A failed step can otherwise replace all instructions with an empty or partial file.
+
+81. **A fleet worktree shares its mirror's remote settings.**
+    Situation — You need a different remote URL in one fleet worktree.
+    Rule — Keep the configured remotes intact. Pass the URL directly to Git when you fetch or push. For a project-wide source change, use `fleet project set`.
+    Why — `git remote set-url` changes the shared mirror's configuration. That can redirect fetches and pushes in every worktree of the project.
+
+82. **Protect running reviews during plugin updates.**
+    Situation — A review uses files from a plugin directory. An update can remove that directory while the review runs.
+    Rule — Tell the affected leads and let their reviews finish before the update. If an infrastructure failure ends a run without a score, archive the failed attempt first. Retry with the same run number after the failure clears. Link the archived attempt in the new run's record. See [AGENTS.md](../AGENTS.md) for the review-run limit.
+    Why — A running review can lose its files mid-run. The archive preserves the record of the interrupted attempt.

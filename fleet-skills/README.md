@@ -11,6 +11,7 @@ Shipping skills for coding agents that [fleet-rs](https://github.com/unstoppable
 | [`fleet-mini-swarm`](skills/fleet-mini-swarm/SKILL.md) | Makes the worker a root agent. It plans, has a proof reader from another model family check the plan, and runs the slices through fleet's delegation tools, all in its own worktree. |
 | [`fleet-merge-stacked-prs`](skills/fleet-merge-stacked-prs/SKILL.md) | Folds a stack of dependent PRs into one feature branch with merge commits, and opens one PR to the original base. With `--no-merge`, it leaves that PR open. |
 | `multi-track-review` | Reviews a PR with several independent tracks and posts one report with a score from 0 to 10. Its finish says whether the PR is approved. The speed runs call it for every PR. |
+| [`board-hygiene-review`](skills/board-hygiene-review/SKILL.md) | Reviews the board tasks you own, orders the Backlog, checks approval waits and removes finished worktrees; runs on a scheduled daily tick. |
 
 Each skill runs **only when your user explicitly asks for it**. A brief that names a skill must say that your user asked for it.
 

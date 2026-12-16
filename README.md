@@ -40,6 +40,7 @@ This repository does not contain either tool. It shows one way to use them toget
 | [`scripts/link-skills.sh`](scripts/link-skills.sh) | Links the plugin's skills into `.claude/skills/` and `.agents/skills/`; it never follows a symlinked source |
 | [`scripts/tests/`](scripts/tests/) | Tests for `link-skills.sh` and for the public `.gitignore` (`bash scripts/tests/<name>.sh`) |
 | [`docs/`](docs/) | Background notes, board practice and general lessons |
+| [`docs/multi-device-ssh.md`](docs/multi-device-ssh.md) | How to use a central board from another machine over SSH |
 | [`queue/`](queue/) | Briefed work that waits for machine room, with one invented example |
 | [`runs/`](runs/) | Scratch folder; git ignores everything except its README |
 | [`docs/sync.md`](docs/sync.md) | How the maintainers export changes into this repository |

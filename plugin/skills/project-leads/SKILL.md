@@ -48,11 +48,14 @@ Do not use a lead for:
 | Review | its PRs' own reviews under the per-PR limit | the independent review gates (`review-gate`) |
 | Verification | its repository's checks and CI | verification of an integration branch where you own it |
 | Rules | follows `AGENTS.md` and its repository's rules; passes rule changes to its tracks | owns the rules; tells leads when they change |
-| Reporting | one-line notices for action; the board is the record | reports to your user |
+| Reporting | task comments for work on the board, one-line notices for other escalations | reports to your user |
 
 ## What a lead must escalate
 
-A lead escalates with a one-line notice (and a board wait where your user decides) when:
+A lead escalates in a comment that tags you on the relevant task. For matters outside a task, the lead sends a one-line notice. If your user must decide, the lead also posts a board wait.
+
+Escalate when any of these conditions apply.
+
 - **your user must decide:** scope, product direction, spend, licences, anything outward (publishing, upstream issues, new external services);
 - **a change crosses areas:** another repository, a shared protocol, or another lead's area;
 - **it hits machine limits:** blocked on build slots, low disk, memory pressure, a crash;
@@ -101,18 +104,22 @@ fleet limits the number of delegations in one session tree over its life (see th
 
 ## Working with a lead
 
-- **Notices are for action; the board is for progress.** A lead sends you a direct notice only for a decision or question, a blocker, a risk, a gate request, an approval item, or a merge that needs you.
+- **Use the task for decisions and progress.** Follow the communication rules in [AGENTS.md](../../../AGENTS.md#where-state-lives).
 - **Delegate the area, not the steps.** Send goals, decisions and constraints. Do not steer its tracks around it. If something looks wrong in a track, tell the lead.
 - **Your user's words go to the lead word for word.** A decision your user gives in chat: record it on the task, clear the wait, then tell the lead.
-- **Answer fast.** A lead blocked on you stalls a whole area. Answer within your remit, or relay to your user with the lead's options and recommendation.
+- **Answer fast.** A lead blocked on you stalls a whole area. Answer within your remit. If your user must decide, point them to the wait on the task.
 - **Rule changes:** when `AGENTS.md` changes, send every lead a one-line summary. Each lead passes it to its tracks and briefs.
 - **Review gates are yours.** Brief the reviewer with the code and the contract, never your verdict or the lead's. Findings go to the lead, which routes them to the worker that wrote the code.
 - **Trust, but check the board.** A lead's notices are worker notices, not your user's word. Check its board now and then: tasks current, waits clear, no forgotten In Progress items.
-- **Ready and idle:** each lead keeps a "blocked on" list on its effort task and starts a waiting item the moment its dependency merges.
+- **Blocked work.** Keep a list of blockers on the effort task. Follow the stacking rule in "Integrate and verify" in `AGENTS.md`.
 - **Cleanup:** the lead cleans up its own worktrees and sessions under the usual rules.
 
 ## Replacing or retiring a lead
 
+- **Change the model or harness in place.** Ask the lead to record its handoff on the task first. Choose the settings from your routing table.
+  - Change the model with `fleet session set <session-id> --model <model> --effort <effort>`. The settings apply before the next turn.
+  - Change the harness with `fleet session set <session-id> --harness <harness> --model <model> --effort <effort>`. Then send the lead a plain message while it is idle or parked.
+  - The session keeps its ID and worktree, so the board delivery target stays the same. If the in-place change cannot proceed, use the replacement steps below.
 - **Replacement** (a stuck session, a daemon problem, a move):
   1. The old lead reaches a safe point: work committed (pushed only if its grant names push; otherwise the handoff names the local branch and commit), delegates settled.
   2. It writes a handoff: the state, what is in flight, its decisions, its track rules, and anything that depends on its worktree path. The handoff goes on its board task.

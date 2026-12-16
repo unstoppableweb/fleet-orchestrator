@@ -28,6 +28,27 @@ check 'git rev-parse HEAD'
 run "$t/wt" "$t/checks.txt" a "$sha"
 [ "$rc" -eq 0 ] && grep -q GREEN <<<"$out" && ok "a real check on the SHA is GREEN" || bad "green: rc=$rc $out"
 
+batch_sha=$(git -C "$t/wt" -c user.name=t -c user.email=nobody commit -q --allow-empty -m batch && git -C "$t/wt" rev-parse HEAD)
+check 'git rev-parse HEAD'
+run "$t/wt" "$t/checks.txt" batch "$batch_sha" "$sha" "$batch_sha"
+[ "$rc" -eq 0 ] && grep -q "^GREEN (local checks on $batch_sha)" <<<"$out" \
+  && ok "the batch accepts an ancestor and the target itself" || bad "included: rc=$rc $out"
+
+git -C "$t/wt" checkout -q --detach "$sha"
+git -C "$t/wt" -c user.name=t -c user.email=nobody commit -q --allow-empty -m side
+side_sha=$(git -C "$t/wt" rev-parse HEAD)
+check "touch '$t/unexpected-check'"
+run "$t/wt" "$t/checks.txt" batch "$batch_sha" "$sha" "$side_sha"
+[ "$rc" -eq 1 ] && grep -q '^RED:' <<<"$out" && [ ! -e "$t/unexpected-check" ] \
+  && ok "the batch rejects a commit outside the target's history before checks run" || bad "excluded: rc=$rc $out"
+run "$t/wt" "$t/checks.txt" batch "$batch_sha" "$other"
+[ "$rc" -eq 3 ] && grep -q '^INCONCLUSIVE: included SHA' <<<"$out" && [ ! -e "$t/unexpected-check" ] \
+  && ok "the batch reports a missing included commit as INCONCLUSIVE" || bad "missing included: rc=$rc $out"
+run "$t/wt" "$t/checks.txt" batch "$batch_sha" "${sha:0:12}"
+[ "$rc" -eq 2 ] && grep -q '^REFUSED: included SHA' <<<"$out" && [ ! -e "$t/unexpected-check" ] \
+  && ok "the batch refuses an abbreviated included SHA" || bad "short included: rc=$rc $out"
+reset_wt
+
 printf '# only a comment\n\n   \n\t# indented comment\n' > "$t/empty.txt"
 run "$t/wt" "$t/empty.txt" b "$sha"
 [ "$rc" -eq 2 ] && ! grep -q GREEN <<<"$out" && ok "blank, whitespace and comment lines are no checks" || bad "empty: rc=$rc $out"

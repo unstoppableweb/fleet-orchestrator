@@ -14,6 +14,9 @@ You are working in <repository>, in the git worktree that is your current direct
 ## The task
 <What to build or fix, in your user's terms. Quote your user if it helps.>
 
+Structure <independent parts with parallel workers | coupled parts with one worker>. <Give the reason.>
+Milestones <MVP first, then fast follow and clean up as needed>. <List only work needed for this milestone.>
+
 ## What is already known
 <The diagnosis with `path:line` pointers, what was ruled out, live evidence. Do not make the
 worker find it again.>
@@ -55,6 +58,9 @@ Test plan: <required | not required> (see the worker rules).
 Your user granted the following skills for this task, with this scope: <push | open a PR |
 merge | stop at merge-ready>. <Keep this line only when your user gave that grant for this
 task. Without it, remove the shipping skills below and ask the worker to report instead.>
+- Review posting <on or off, with the permitted reports and destinations>. Merge authority <who may merge and when>.
+- Gate requirements <copy the applicable rules from the orchestrator's `AGENTS.md`, section "5. Gate">.
+- Review-run limits <copy the applicable rules from "The review-run limit" and the values from the orchestrator's `SETUP.md`>.
 - <Loosely defined or large work only:> Implement it with the `fleet-mini-swarm` skill. You are
   the root agent in this worktree.
 - Ship it with <ONE of:>
@@ -79,7 +85,7 @@ task. Without it, remove the shipping skills below and ask the worker to report 
 Use the report shape in the worker rules ("Report with a verification record"). Also:
 - the PR URL(s): merged, or merge-ready. For phased work, the stack in order and the folded PR;
 - the review score and how each validated finding was handled;
-- the review-run limit values in force for this task (<from SETUP.md>);
+- the review-run limit from this brief and whether the review reached it;
 - anything you flagged but did not fix;
 - screenshots or artifacts, with their paths.
 

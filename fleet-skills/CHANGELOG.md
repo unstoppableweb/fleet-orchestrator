@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- The shipping and stacked-PR skills check the recorded pull request identity before updates. Merges bind to the checked head.
+- Multi-track review binds the repository before launch, prepares track prompts with write checks, and records terminal results. It also updates safety-block checks and plan-exit recovery.
+- A merge verdict from the review gate names the full head commit SHA.
+- The board hygiene skill guides scheduled checks of assigned work and open waits.
+
 ## 0.1.1
 
 - `fleet-speed-run`, `fleet-phased-speedrun`: a review that ends at the review-run limit counts only with complete evidence: a posted review, `completeness.complete` `true`, every track of the tier finished, verdict not `blocked`. Zero findings from an incomplete run are not approval.

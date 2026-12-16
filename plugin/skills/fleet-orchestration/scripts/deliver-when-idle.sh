@@ -8,9 +8,8 @@
 # Every attempt uses the same idempotency key, so a retry after a lost answer cannot send twice.
 # The key is printed. To run the script again for the same message after it stopped, pass the
 # same key in DELIVER_KEY, so the daemon can match the retry to the first send.
-# A failed send (other than fleet's state_mismatch, exit 4) is retried with the same key, at most
-# DELIVER_RETRIES more times (default 2). Then it stops with exit 1. The script does not tell a
-# lost answer from a refusal: the same key makes the retry safe in both cases.
+# A permanent refusal (fleet exit 5) stops the script at once. A state mismatch (fleet exit 4)
+# waits for the session again. Other send failures get up to DELIVER_RETRIES retries (default 2).
 # Exit 0 = the daemon accepted the message (it can still be queued; this does not prove that the
 # agent read it: check its next turn); 1 = refused, failed or bad arguments; 4 = timeout.
 set -u
@@ -33,13 +32,23 @@ while [ "$(date +%s)" -lt "$end" ]; do
   case "$(state)" in
     idle|parked)
       receipt=$(fleet session send "$ses" - --if-state idle,parked --idempotency-key "$key" --json < "$snap/message" 2>&1); rc=$?
-      [ "$rc" -eq 0 ] && { echo "accepted by $ses at $(date +%H:%M) (key $key): $receipt"; exit 0; }
-      # Exit 4 is fleet's state_mismatch: the session left idle or parked. Wait; it is no failure.
-      [ "$rc" -eq 4 ] || failures=$((failures + 1))
-      if [ "$failures" -gt "$retries" ]; then
-        echo "send to $ses failed $failures times; stopped. To try again later, run with DELIVER_KEY=$key: $(printf %s "$receipt" | head -c 400)"
-        exit 1
-      fi;;
+      case "$rc" in
+        0)
+          if jq -e '.status == "queued"' >/dev/null 2>&1 <<<"$receipt"; then
+            echo "queued for $ses at $(date +%H:%M) (key $key): $receipt"
+          else
+            echo "accepted by $ses at $(date +%H:%M) (key $key): $receipt"
+          fi
+          exit 0;;
+        4) ;; # The session left idle or parked. Wait without counting a send failure.
+        5) echo "send to $ses refused as unsupported (fleet exit 5)"; exit 1;;
+        *)
+          failures=$((failures + 1))
+          if [ "$failures" -gt "$retries" ]; then
+            echo "send to $ses failed $failures times; stopped. To try again later, run with DELIVER_KEY=$key: $(printf %s "$receipt" | head -c 400)"
+            exit 1
+          fi;;
+      esac;;
     failed) echo "$ses failed; not sent"; exit 1;;
   esac
   sleep "$every"
