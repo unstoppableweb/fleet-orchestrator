@@ -27,8 +27,8 @@ The pattern comes from [karpathy/autoresearch](https://github.com/karpathy/autor
 | The human-written program | The lead's **program**: its brief, plus a program file it keeps with its plan (goals, metrics, budgets, the fenced areas, the current hypotheses). Your user's words in the brief always win |
 | Read-only evaluation | The **measurement harness** (scenarios, drivers, budgets, comparators) is fixed *during an experiment*. The lead may improve the harness, but only as its own change: validated by itself (a repeated baseline shows the same result and noise before and after), never mixed into a candidate's experiment, and reviewed like any PR |
 | A fixed time budget | A **fixed measurement recipe per experiment**: the named scenarios, the repeat count, the machine (a local headless run within the machine limits, or a matched pair on one CI runner), and a time cap |
-| One metric | The **named metrics with budgets**. Each experiment names its primary metric before it runs |
-| Keep if better | Keep only if the primary metric improves **beyond the measured noise** (a matched baseline from the same recipe; state the effect size and the noise) **and** no guard fails: no UX or behavior change, no other metric regresses past its budget, no memory blow-up. Otherwise discard |
+| One metric | The **named metrics with budgets**. Set the primary metric and the minimum effect before each experiment |
+| Keep if better | Use a matched baseline from the same recipe. Record the effect size and the measured noise. Mark a result inside the noise as `inconclusive`. Keep a change only if it meets the minimum effect, exceeds the noise and passes every guard. Preserve UX and behavior. Keep memory and the other metrics within their budgets. Confirm these results with one fresh run on a new sample before keeping the change |
 | The results log | The **experiment ledger**: one row per run: date, worktree and commit, hypothesis, recipe, primary metric (baseline → candidate, noise), guards, status (`keep`, `discard`, `crash`, `inconclusive`), a one-line note. It is summarized on the board task |
 | Simplicity | The same rule |
 | Never stop | **Never idle, but yield.** The lead always has an experiment, a profile or a harness improvement in progress, but it stays within its resource share and pauses for higher-priority work when the machine is busy. It does not ask whether to continue inside its budget. It stops at the total budget or the end condition (see below) |
@@ -36,14 +36,15 @@ The pattern comes from [karpathy/autoresearch](https://github.com/karpathy/autor
 
 ## 3. The loop
 
-1. **Profile and discover.** Profile the target with the harness. List candidate improvements, each with a hypothesis ("X costs Y ms in scenario Z because W") and the metric it should move.
-2. **Vet.** Rank candidates by expected gain, risk and simplicity. Drop any that would change UX or behavior. Check for overlap with other areas' work first (section 4).
-3. **Baseline.** Before the first experiment on a line, run the recipe on the unchanged base. Run it again when the base or the harness changes.
-4. **Experiment through a delegate.** One delegate per experiment, in its own worktree and branch. It applies one change, runs the recipe, reads the metric and the guards, and reports the numbers. Small, one-idea changes only.
-5. **Keep or discard** by the rule above, and log the row.
-6. **Combine and simplify.** When several kept changes stack, measure them together again, and remove what no longer earns its cost.
-7. **Propose.** When a line has a clear, measured gain, prepare one merge-ready PR (or a stack) with the evidence.
-8. **Repeat.** When ideas run out: profile again, read the hot code again, combine near-misses, try a bolder idea, or improve the harness to see more.
+1. **Profile and discover.** Profile the target with the harness. Record the largest measured costs.
+2. **Fan out research.** Give read-only delegates different questions to investigate in parallel. Use the profile, the code and prior experiments as sources. For example, ask whether repeated decoding slows a file import. Ask each delegate for a hypothesis, the code to change, the metric, the expected effect, the risk and the size.
+3. **Vet.** Combine the candidate lists and remove duplicates. Rank candidates by expected gain, risk and simplicity. Drop any that would change UX or behavior. Check for overlap with other areas' work first (section 4).
+4. **Baseline.** Before the first experiment on a line, run the recipe on the unchanged base. Run it again when the base or the harness changes.
+5. **Experiment through a delegate.** One delegate per experiment, in its own worktree and branch. It applies one change, runs the recipe, reads the metric and the guards, and reports the numbers. Small, one-idea changes only.
+6. **Keep or discard** by the rule above, and log the row.
+7. **Combine and simplify.** When several kept changes stack, measure them together again, and remove what no longer earns its cost.
+8. **Propose.** When a line has a clear, measured gain, prepare one merge-ready PR (or a stack) with the evidence.
+9. **Repeat.** When ideas run out: profile again, read the hot code again, combine near-misses, try a bolder idea, or improve the harness to see more.
 
 ## 4. Boundaries
 

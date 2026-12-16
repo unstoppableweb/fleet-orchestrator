@@ -21,15 +21,17 @@ echo "$*" >> "$F/calls"
 case "$1 $2" in
   "session list") n=$(( $(cat "$F/n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$F/n"
                   if [ -f "$F/list-$n.json" ]; then cat "$F/list-$n.json"; else cat "$F/list.json"; fi;;
-  "session show") cat "$F/show-$3.json";;
+  "session show") cat "$F/show-$3.json" &&
+                    if [ -f "$F/show-$3-next.json" ]; then mv "$F/show-$3-next.json" "$F/show-$3.json"; fi;;
   "session tree") k=$(( $(cat "$F/tn" 2>/dev/null || echo 0) + 1 )); echo "$k" > "$F/tn"
                   if [ -f "$F/tree-$k.json" ]; then cat "$F/tree-$k.json"; else cat "$F/tree.json"; fi;;
   "session send") cat >> "$F/sent"
+                  if [ -f "$F/send-refused" ]; then exit 5; fi
                   f=$(cat "$F/send-fails" 2>/dev/null || echo 0)
                   if [ "$f" -gt 0 ]; then echo $((f-1)) > "$F/send-fails"; echo "connection reset" >&2; exit 1; fi
-                  echo '{"ok":true}';;
-  "session park") echo '{}';;
-  "session new") echo '{"id":"ses_new"}';;
+                  if [ -f "$F/receipt.json" ]; then cat "$F/receipt.json"; else echo '{"ok":true}'; fi;;
+  "session park") [ ! -f "$F/park-refused" ];;
+  "session new") if [ -f "$F/new.json" ]; then cat "$F/new.json"; else echo '{"id":"ses_new"}'; fi;;
   "wt new") echo '{"worktree":{"slug":"w1","path":"/tmp/x"}}';;
   "wt label") ;;
   *) exit 1;;
@@ -62,10 +64,32 @@ echo 9 > "$t/load"; s0=$(date +%s)
 run env LOAD_UNIT_S=1 bash "$t/s/wait-load-high.sh" 1 2 20; el=$(( $(date +%s) - s0 ))
 [ "$rc" -eq 0 ] && [ "$el" -ge 2 ] && ok "wait-load-high waits the full window" || bad "wait-load-high rc=$rc elapsed=$el"
 
+# Use one clock for the load samples and elapsed time. The dip at t=2 resets the timer.
+mkdir "$t/clock-bin"
+printf '#!/bin/sh\ncat "$F/tick"\n' > "$t/clock-bin/date"
+printf '#!/bin/sh\necho "$(( $(cat "$F/tick") + $1 ))" > "$F/tick"\n' > "$t/clock-bin/sleep"
+cat > "$t/s/load5.sh" <<'EOF'
+#!/bin/sh
+case "$(cat "$F/tick")" in 2) echo 0;; *) echo 9;; esac
+EOF
+chmod +x "$t/clock-bin/date" "$t/clock-bin/sleep"
+fresh; echo 0 > "$F/tick"
+run env PATH="$t/clock-bin:$PATH" LOAD_UNIT_S=1 bash "$t/s/wait-load-high.sh" 1 2 10
+[ "$rc" -eq 0 ] && [ "$(cat "$F/tick")" -eq 5 ] && ok "wait-load-high restarts the clock after a dip" || bad "load dip rc=$rc tick=$(cat "$F/tick") $out"
+printf '#!/bin/sh\ncat "%s/load"\n' "$t" > "$t/s/load5.sh"
+
 # wait-any-settled: an approval in a delegate is reported.
 fresh; echo "[$(sess ses_r null 0 idle),$(sess ses_c '"ses_r"' 1 awaiting_approval)]" > "$F/list.json"
 run bash "$t/s/wait-any-settled.sh" 1 4 1 ses_r
 [ "$rc" -eq 3 ] && ok "wait-any-settled reports a delegate's approval" || bad "any-settled approval rc=$rc $out"
+
+# Distinguish a missing root from a failed root using valid session lists.
+fresh; echo '[]' > "$F/list.json"
+run bash "$t/s/wait-any-settled.sh" 1 4 1 ses_r
+[ "$rc" -eq 5 ] && grep -q '^missing: ses_r' <<<"$out" && ok "wait-any-settled reports a missing root" || bad "any-settled missing rc=$rc $out"
+echo "[$(sess ses_r null 0 failed)]" > "$F/list.json"
+run bash "$t/s/wait-any-settled.sh" 1 4 1 ses_r
+[ "$rc" -eq 2 ] && grep -q '^failed: ses_r' <<<"$out" && ok "wait-any-settled reports a failed root" || bad "any-settled failed rc=$rc $out"
 
 # wait-any-settled: background work keeps a quiet root unsettled.
 fresh; echo "[$(sess ses_r null 0 running)]" > "$F/list-1.json"; echo "[$(sess ses_r null 0 idle)]" > "$F/list.json"
@@ -117,6 +141,15 @@ run env DELIVER_INTERVAL_S=1 DELIVER_RETRIES=2 bash "$t/s/deliver-when-idle.sh" 
 fresh; echo '{"state":{"state":"idle"}}' > "$F/show-ses_r.json"
 run env DELIVER_INTERVAL_S=1 DELIVER_KEY=keep-1 bash "$t/s/deliver-when-idle.sh" ses_r "$t/msg" 5
 [ "$rc" -eq 0 ] && grep -q -- '--idempotency-key keep-1' "$F/calls" && ok "deliver-when-idle reuses a given key" || bad "deliver key rc=$rc $out"
+fresh; echo '{"state":{"state":"idle"}}' > "$F/show-ses_r.json"
+echo '{"status":"queued","queue_position":2}' > "$F/receipt.json"
+run env DELIVER_INTERVAL_S=1 bash "$t/s/deliver-when-idle.sh" ses_r "$t/msg" 5
+[ "$rc" -eq 0 ] && grep -q '^queued for ses_r' <<<"$out" && ! grep -q '^accepted by' <<<"$out" \
+  && ok "deliver-when-idle reports a queued receipt" || bad "deliver queued rc=$rc $out"
+fresh; echo '{"state":{"state":"idle"}}' > "$F/show-ses_r.json"; touch "$F/send-refused"
+run env DELIVER_INTERVAL_S=1 DELIVER_RETRIES=2 bash "$t/s/deliver-when-idle.sh" ses_r "$t/msg" 10
+[ "$rc" -eq 1 ] && [ "$(grep -c '^session send' "$F/calls")" -eq 1 ] && grep -q 'refused' <<<"$out" \
+  && ok "deliver-when-idle stops on a permanent refusal" || bad "deliver refusal rc=$rc $out"
 ln -s "$t/msg" "$t/msg-link"
 run env DELIVER_INTERVAL_S=1 bash "$t/s/deliver-when-idle.sh" ses_r "$t/msg-link" 5
 [ "$rc" -eq 1 ] && ok "deliver-when-idle refuses a symlinked message file" || bad "deliver link rc=$rc $out"
@@ -137,6 +170,16 @@ echo "[$(sess ses_r null 0 parked),$(sess ses_c '"ses_r"' 1 parked)]" > "$F/list
 echo '{"state":{"state":"idle"},"background":[]}' > "$F/show-ses_r.json"; echo '{"state":{"state":"idle"},"background":[]}' > "$F/show-ses_c.json"
 run bash "$t/s/park-tree-when-settled.sh" ses_r 3
 [ "$rc" -eq 0 ] && [ "$(grep -c 'session park' "$F/calls")" -eq 2 ] && ok "park-tree parks a quiet tree and checks the result" || bad "park ok rc=$rc $out"
+fresh; echo "[$(sess ses_r null 0 idle)]" > "$F/list-1.json"; echo "[$(sess ses_r null 0 parked)]" > "$F/list.json"
+echo '{"state":{"state":"idle"},"background":[]}' > "$F/show-ses_r.json"; touch "$F/park-refused"
+run bash "$t/s/park-tree-when-settled.sh" ses_r 3
+[ "$rc" -eq 1 ] && grep -q '^could not park ses_r' <<<"$out" && ok "park-tree reports a failed park" || bad "park refusal rc=$rc $out"
+fresh; echo "[$(sess ses_r null 0 idle)]" > "$F/list.json"
+echo '{"state":{"state":"idle"},"background":[]}' > "$F/show-ses_r.json"
+echo '{"state":{"state":"running"}}' > "$F/show-ses_r-next.json"
+run bash "$t/s/park-tree-when-settled.sh" ses_r 3
+[ "$rc" -eq 1 ] && grep -q '^skip ses_r' <<<"$out" && ! grep -q '^session park' "$F/calls" \
+  && ok "park-tree skips a session that becomes busy before park" || bad "park busy before call rc=$rc $out"
 fresh; echo "[$(sess ses_r null 0 idle)]" > "$F/list-1.json"; echo "[$(sess ses_r null 0 parked)]" > "$F/list.json"
 echo '{"state":{"state":"idle"},"background":[]}' > "$F/show-ses_r.json"
 echo '{"id":"ses_r","delegates":[{"status":"queued"}]}' > "$F/tree-2.json"
@@ -165,7 +208,12 @@ run env GATE_EXE="$t/gate-yes" bash "$t/s/launch-when-clear.sh" p w1 h m e L "$t
 ln -s "$t/brief.md" "$t/brief-link"
 run env GATE_EXE="$t/gate-yes" bash "$t/s/launch-when-clear.sh" p w1 h m e L "$t/brief-link" 5 3
 [ "$rc" -eq 1 ] && ! grep -q 'session new' "$F/calls" && ok "launch-when-clear refuses a symlinked brief" || bad "launch link rc=$rc $out"
+fresh; echo '{}' > "$F/new.json"
+run env GATE_EXE="$t/gate-yes" bash "$t/s/launch-when-clear.sh" p w1 h m e L "$t/brief.md" 5 3
+[ "$rc" -eq 1 ] && grep -q '^session new' "$F/calls" && ! grep -q '^session send' "$F/calls" && [ ! -d "$t/lock" ] \
+  && ok "launch-when-clear stops before sending if the session ID is missing" || bad "launch no ID rc=$rc $out"
 # The gate changes the brief while the launcher waits: the launcher sends the bytes it read first.
+fresh
 printf '#!/bin/sh\necho changed > "%s"\nexit 0\n' "$t/brief.md" > "$t/gate-edit"; chmod +x "$t/gate-edit"
 echo brief > "$t/brief.md"; s0=$(date +%s)
 run env GATE_EXE="$t/gate-edit" LAUNCH_HOLD_S=2 bash "$t/s/launch-when-clear.sh" p w1 h m e L "$t/brief.md" 5 3

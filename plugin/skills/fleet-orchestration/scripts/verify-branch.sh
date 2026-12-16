@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify-branch.sh <worktree> <checks-file> <label> <target-sha>
+# verify-branch.sh <worktree> <checks-file> <label> <target-sha> [<included-sha>...]
 # Full local check of one exact commit in a dedicated verification worktree. It does not fetch and
 # does not read CI: the trusted side fetches the commit before, and reads CI with ci-check.sh.
 # A full verdict needs exit 0 from BOTH scripts for the same SHA (references/verify-worker.md).
@@ -24,6 +24,8 @@
 #   with no check. Blank lines, whitespace-only lines and comments (# after leading spaces) are
 #   not checks. A line that is only ':' or 'true' does no work and is refused.
 # - Checks out <target-sha> (it must already be in the repository: fetch it first).
+# - Before checkout, checks that each included SHA is a commit in the target's history.
+#   A commit outside that history is RED. Missing Git evidence is INCONCLUSIVE.
 # - Runs each check in order with `bash -e -o pipefail -c`, stdin from /dev/null, a timeout
 #   (CHECK_TIMEOUT seconds, default 3600) in its own process group, and output to one private log
 #   that the script opens once (a new mktemp -d folder, under LOG_PARENT when set).
@@ -34,9 +36,13 @@
 set -uo pipefail
 refuse() { echo "REFUSED: $*"; exit 2; }
 inconclusive() { echo "INCONCLUSIVE: $*"; exit 3; }
-[ "$#" -eq 4 ] || refuse "usage: verify-branch.sh <worktree> <checks-file> <label> <target-sha>"
+[ "$#" -ge 4 ] || refuse "usage: verify-branch.sh <worktree> <checks-file> <label> <target-sha> [<included-sha>...]"
 wt=$1 checks=$2 label=$3 sha=$4
+shift 4
 [[ $sha =~ ^[0-9a-f]{40}$ ]] || refuse "target SHA must be 40 lowercase hex characters"
+for included in "$@"; do
+  [[ $included =~ ^[0-9a-f]{40}$ ]] || refuse "included SHA must be 40 lowercase hex characters"
+done
 [[ $label =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$ ]] || refuse "label may hold only A-Z a-z 0-9 . _ - and may not start with a dot"
 tmo=${CHECK_TIMEOUT:-3600}
 [[ $tmo =~ ^[1-9][0-9]{0,5}$ ]] || refuse "CHECK_TIMEOUT must be a whole number of seconds from 1 to 999999"
@@ -56,6 +62,17 @@ cd "$top" || refuse "cannot enter $top"
 st=$(git status --porcelain </dev/null) || refuse "git status failed"
 [ -z "$st" ] || refuse "worktree has changes"
 git cat-file -e "$sha^{commit}" 2>/dev/null </dev/null || inconclusive "$sha is not in this repository; fetch it first"
+for included in "$@"; do
+  kind=$(git cat-file -t "$included" 2>/dev/null </dev/null) || inconclusive "included SHA $included is missing"
+  [ "$kind" = commit ] || refuse "included SHA $included is not a commit"
+  ancestry_rc=0
+  git merge-base --is-ancestor "$included" "$sha" </dev/null || ancestry_rc=$?
+  case "$ancestry_rc" in
+    0) ;;
+    1) echo "RED: $included is not in the history of $sha"; exit 1;;
+    *) inconclusive "cannot check whether $included is in the history of $sha";;
+  esac
+done
 git checkout -q --detach "$sha" </dev/null || inconclusive "checkout of $sha failed"
 umask 077
 run=$(mktemp -d "${LOG_PARENT:-${TMPDIR:-/tmp}}/verify-$label.XXXXXX") || refuse "cannot make a run folder"

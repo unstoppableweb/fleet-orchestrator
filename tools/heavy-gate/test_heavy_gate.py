@@ -197,6 +197,60 @@ class HeavyGateTests(unittest.TestCase):
         return subprocess.run(['bash', self.script, 'x', '--', *(cmd or ['true'])],
                               capture_output=True, text=True, env=env)
 
+    def mine(self, *args):
+        return subprocess.run(['bash', self.script, '--mine', *args],
+                              capture_output=True, text=True)
+
+    def test_mine_returns_live_ancestor_registrations(self):
+        directory = os.environ['HEAVY_GATE_RUNNING_DIR']
+        result = self.register('bash', self.script, 'x', '--', 'bash', self.script, '--mine', 'x')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        paths = result.stdout.splitlines()
+        self.assertEqual(len(set(paths)), 2)
+        for path in paths:
+            self.assertEqual(os.path.dirname(path), directory)
+            self.assertTrue(path.endswith('.job'), path)
+        self.assertEqual(os.listdir(directory), [])
+        self.assertEqual(self.mine('x').returncode, 1)
+
+    def test_mine_filters_by_record_and_process(self):
+        directory = os.environ['HEAVY_GATE_RUNNING_DIR']
+        os.mkdir(directory, 0o700)
+        # A pipe keeps the sibling alive until the lookup terminates.
+        with subprocess.Popen(['cat'], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as sibling:
+            try:
+                finished = subprocess.Popen(['true'])
+                finished.wait()
+                for name, record in (
+                    ('sibling.job', f'{sibling.pid} x'),
+                    ('finished.job', f'{finished.pid} x'),
+                    ('other-label.job', f'{os.getpid()} y'),
+                    ('invalid.job', f'{os.getpid()} x extra'),
+                ):
+                    with open(os.path.join(directory, name), 'w') as f:
+                        f.write(record + '\n')
+                valid = os.path.join(directory, 'example.job')
+                with open(valid, 'w') as f:
+                    f.write(f'{os.getpid()} x\n')
+                os.symlink(valid, os.path.join(directory, 'link.job'))
+                os.mkfifo(os.path.join(directory, 'pipe.job'))
+                result = self.mine('x')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), [valid])
+            finally:
+                sibling.stdin.close()
+
+    def test_mine_checks_arguments_and_folder(self):
+        for args in ((), ('',), ('bad/label',), ('.hidden',), ('x', 'extra')):
+            with self.subTest(args=args):
+                self.assertEqual(self.mine(*args).returncode, 2)
+        self.assertEqual(self.mine('x').returncode, 1)
+        directory = os.environ['HEAVY_GATE_RUNNING_DIR']
+        os.symlink(self.tmp, directory)
+        result = self.mine('x')
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, '')
+
     def test_register_checks_full_mode_ancestors_and_file_mode(self):
         # M-16: mode 0500 is not 0700; a link in an ancestor is refused; the record is 0600 under umask 0.
         reg = os.environ['HEAVY_GATE_RUNNING_DIR']

@@ -126,6 +126,14 @@ When a worker's notice arrives or a PR changes state, update the effort's task i
 
 **Subscriptions.** You get notices for tasks you own. Do not pass yourself as both owner and subscriber: the board refuses it. For a task that someone else owns, subscribe with `--subscriber <your-handle>` on create, or `board task subscribe <task>` later.
 
+### Daily board hygiene
+
+Keep one daily message scheduled to your own session. The message names the
+`board-hygiene-review` skill, so you can update the procedure in the skill.
+Each pass checks your tasks, orders the Backlog, checks approval waits and
+removes finished worktrees that meet the cleanup rules. Use the tick text and
+scheduling steps in the [skill](../fleet-skills/skills/board-hygiene-review/SKILL.md).
+
 ## Mirroring an external tracker
 
 If your team also uses another tracker:

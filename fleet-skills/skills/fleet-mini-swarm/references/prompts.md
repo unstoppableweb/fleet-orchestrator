@@ -62,6 +62,9 @@ Never run pkill, killall, or kill on a process found by name or pattern.
 
 ## What to review
 Plan: <absolute path of root-plan.md in the root's private run folder>
+Expected plan digest: <PLAN_REVIEWED_SHA256>
+Before you read the plan, run `shasum -a 256 <plan path>` and compare the digest.
+If the check fails or the digest differs, reply only with "# Root plan review" and "digest mismatch" on separate lines.
 Code: the worktree at <absolute worktree path>
 The task the plan must do: <the user's task, in a few sentences>
 

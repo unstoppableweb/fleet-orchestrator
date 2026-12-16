@@ -77,6 +77,9 @@ Use `/tmp` as the parent because some read-only harness modes can read only the 
 - `$RUN_DIR/explore-root-<question-id>.md`: one report per root explorer.
 - `$RUN_DIR/<slice-id>/explore-<question-id>.md`: one report per explorer of that slice. Make each slice folder yourself with `mkdir -m 700 "$RUN_DIR/<slice-id>"` (it fails if the folder exists) before you launch the sub-planner.
 
+Use `shasum -a 256 "$RUN_DIR/root-plan.md"` to check the plan bytes. Keep the digest in your own state.
+Record `PLAN_REVIEWED_SHA256` before the proof read. Record `PLAN_SHA256` when the plan and its review dispositions are final.
+
 Do not give your plan, the review or your reports to sub-planners or workers. Give each sub-planner only its slice folder path. Never delete the run folder while a child runs.
 
 ## Models
@@ -140,26 +143,27 @@ Write all of it to `$RUN_DIR/root-plan.md` with these sections: task summary; ma
 
 ### Step 3: Proof-read the plan
 
-Before any slice starts, have the plan reviewed once.
+Before any slice starts, have the plan reviewed once. If no other model family is available, use this exception. Record the reason in `$RUN_DIR/root-plan.md`. Record `PLAN_SHA256` for the final plan and go to Step 4.
 
-1. **Launch one proof reader** with `fleet_delegate` and the proof reader template in `references/prompts.md`: the proof reader model (a different family from yours), `worktree: "inherit"`, `permission_mode: "plan"`, `description: "swarm: proof read"`. It only reads and answers; you save its answer. Start no slice while it runs. End your turn; its notice wakes you.
+1. **Launch one proof reader** with `fleet_delegate` and the proof reader template in `references/prompts.md`. Use a model from a different family than yours. Set `worktree: "inherit"`, `permission_mode: "plan"` and `description: "swarm: proof read"`. Record `PLAN_REVIEWED_SHA256` immediately before launch. Give the proof reader the absolute plan path and that digest. Keep the plan fixed and start no slice while it runs. End your turn. Its notice wakes you.
 2. **Save and read the review.** On its notice, read the answer with `fleet_delegate_output` (follow `next_offset` while `truncated` is true). Write it word for word to a new file `$RUN_DIR/root-plan-review.md` (created exclusively).
+   - Check the plan against `PLAN_REVIEWED_SHA256` before you apply dispositions. A mismatch there or in the proof reader's result voids the review. Stop and find the cause. Get a valid proof read before launching a wave. Save a replacement review to a new private file.
    - If it failed or gave no review, try once more with a new proof reader.
-   - If that fails too, write that in `$RUN_DIR/root-plan.md` and go to Step 4 with no review.
+   - If both attempts fail to produce a review and the plan digest still matches, record the reason in `$RUN_DIR/root-plan.md`. Record `PLAN_SHA256` for the final plan and go to Step 4 without a review.
 3. **Check before you act.** Each finding is a claim, not a fact. Check it against the task, your plan and the code. Use Step 1 to collect facts you still need. Never change the plan on the review's word alone.
 4. **Decide each finding:**
    - **Accept:** you checked it and it is worth acting on. Update the plan.
    - **Partly accept:** take only the part you checked.
    - **Dismiss:** it is wrong, you could not check it, it is out of scope, or it costs too much. Give a one-line reason.
 
-   Record each decision in a `## Review dispositions` section at the end of `$RUN_DIR/root-plan.md`.
+   Record each decision in a `## Review dispositions` section at the end of `$RUN_DIR/root-plan.md`. Then record `PLAN_SHA256` for the final plan.
 5. **One pass only.** Do not send the changed plan back for another review. If you cannot understand a finding, you may send the proof reader one `fleet_delegate_message` follow-up.
 
 Then tell the user the final plan in a few lines, with how many findings you accepted and dismissed, and continue. Do not wait for approval unless something is truly unclear.
 
 ### Step 4: Launch in waves
 
-Launch the first wave of at most 2 to 3 slices with `fleet_delegate` and the templates in `references/prompts.md`. Then end your turn.
+Before each wave, check the plan against `PLAN_SHA256`. If the digest differs or the check fails, stop and report. Launch the first wave of at most 2 to 3 slices with `fleet_delegate` and the templates in `references/prompts.md`. Then end your turn.
 
 **A sub-planner's prompt has:** its slice (goal, owned paths, paths out of scope, contracts, acceptance criteria, verification commands), and how it, its explorers and its workers must work, with the report save command.
 
@@ -174,8 +178,8 @@ Each prompt stands alone: a delegate starts with an empty context and sees nothi
   - `fleet_delegate_message {operation: "follow_up"}` to correct a finished child. It keeps its conversation, and a new notice follows.
   - `{operation: "steer"}` to redirect a running child.
   - `fleet_delegate_stop` for a child that left its scope. Use `scope: "tree"` for a sub-planner, so its workers stop too.
-- **Keep the slots used.** Launch the next slice when a slot frees, so 2 to 3 stay active.
-- **Re-slice when the plan was wrong.** If a slice shows the plan was wrong, slice the remaining work again rather than let children overlap. Update `$RUN_DIR/root-plan.md` to match.
+- **Keep the slots used.** Check `PLAN_SHA256` before you use a free slot. Launch the next slice so 2 to 3 stay active.
+- **Re-slice when the plan was wrong.** Check `PLAN_SHA256` before you edit the plan. Re-slice the remaining work to prevent overlap. Update `$RUN_DIR/root-plan.md` and record the new `PLAN_SHA256` immediately.
 - **After a restart or a stop.** If the daemon restarted, a notice lists the children it interrupted (`reason: daemon_restarted`). Continue them with `fleet_delegate_message`. If you are a top-level session that was parked or stopped while children ran, their reports arrive in the person's next message as `[delegate update]`. Continue the workflow from there.
 - **Look one level down** with `fleet_delegates {under: <sub-planner>}` when you need to see a sub-planner's workers.
 
@@ -208,6 +212,7 @@ Do not commit, push or open a PR unless the user (or the skill that called you, 
 - A proof reader in any mode other than `plan`, or an edited saved review.
 - More than one review round.
 - Planning files or reports inside the worktree, or a write that overwrites a file or goes through a symlink.
+- Launching a wave when the plan digest differs from `PLAN_SHA256` or cannot be read.
 - An explorer in any mode other than `plan`, or an explorer that uses the network or runs project code.
 - Passing `worktree: "new"`, `reuse`, `none` or another worktree id, or creating worktrees.
 - More than 2 to 3 active children at any level. Fleet's queue does not replace waves.

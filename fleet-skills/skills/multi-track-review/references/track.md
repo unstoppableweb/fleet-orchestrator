@@ -11,13 +11,19 @@ You never review the code beyond what your finalize step asks.
 
 ## Your track
 
-Read `WS/run.json` by the **absolute** `WS` path, never by a relative path. Check that it is this run's file: its `workspace` must equal that absolute path, and its `pr` and `reviewedRevision` must equal your parameters. If one differs, or the file is missing, stop and reply that the track is incomplete, with the reason.
+Before you write, run this setup command with the exact values in your launch prompt. The helper checks the launch against `run.json` and creates the assigned prompt directory. If a value is missing or the command fails, report the track as incomplete.
 
-Your entry in `tracks` (same `id`) gives your label, your model label and, for each step, `harness`, `model`, `label` and `effort`. You run on the finalize step's model. `skillDir` is the skill folder. Everything under it is read-only.
+```bash
+python3 -I -B "<skillDir>/scripts/track-prompts.py" \
+  --workspace "<absolute WS>" --track "<track id>" --pr "<PR number or null>" \
+  --reviewed-revision "<reviewedRevision>" --write-only-in "<assigned directory>"
+```
 
-Check that `write only in` is an absolute folder directly inside `WS` (normally `WS/<track>/`; `WS/<track>-retry/` for a retry, `isolation.md`, section 3), and that no part of it is a symlink. Below, `WS/<track>/` means that folder. If not, reply that the track is incomplete and stop.
-- Write all track records in that folder only. Never write at the run root, in another track's folder or in `WS/_reviewer/`.
-- For scratch files: `SCRATCH_DIR="$(mktemp -d "$TRACK_DIR/scratch.XXXXXX")"`, where `TRACK_DIR` is the checked write path. Never use a fixed path under `/tmp`.
+Read your track entry in `WS/run.json` for its label, model label and step settings. The installed skill folder is read-only.
+
+For each write, pass the same five options. Use `prompt <relative name>` before the options to save a new prompt from stdin. The helper appends the canonical safety block. Use `write <relative name>` to save a track record from stdin. Use `scratch` to create a private scratch directory. Take each destination from the helper's absolute output path. Keep standard output separate from file content. Never redirect it to a track file.
+
+`WS/<track>/` below means your assigned directory. For a finalize retry, the reviewer records its basename as `retryDir` in the track's entry before launch. Use the retry directory that the launch names.
 
 ## Procedure
 
@@ -26,7 +32,7 @@ Check that `write only in` is an absolute folder directly inside `WS` (normally 
    - `worktree: "inherit"`;
    - `permission_mode: "plan"` (read-only), unless `allowBuilds` is true in `run.json`; then leave it out;
    - `description: "review step: <track> review"`;
-   - `prompt`: write the template below to `$TRACK_DIR/prompts/review.txt`, append the safety block with `<skillDir>/scripts/safety-block.sh >> <file>`, and check it with `<skillDir>/scripts/safety-block.sh --check <file>`. Send the exact file content. Run the `--check` again immediately before each launch or retry. Never retype the block.
+   - `prompt`: give the template below to `track-prompts.py prompt prompts/review.txt` on stdin. Run `safety-block.sh --check` on its returned path immediately before launch. Send the exact file content. For a retry, reuse the unchanged file or create a prompt under a new name. If the write or check fails, report the step as incomplete.
 
    ```text
    You are a multi-track review step agent. Read and follow your instructions in
@@ -34,14 +40,17 @@ Check that `write only in` is an absolute folder directly inside `WS` (normally 
    Parameters:
    - workspace: <absolute WS>
    - track: <track>
-   - write only in: <absolute WS>/<track>/
+   - write only in: <absolute assigned directory>
+   - pr: <PR number or null>
+   - reviewedRevision: <full reviewed SHA>
    - step: review
    ```
 
    If the launch fails with `invalid_request` or `route_unavailable`, use the closest available model of the same family, and note the substitution for your reply.
 
-   End your turn to wait. The completion notice wakes you.
+   Follow [plan-exit.md](plan-exit.md) if the child can request plan approval. Use completion notices for ordinary settlements.
 2. **Collect the review.**
+   - For a blocked plan exit, use [plan-exit.md](plan-exit.md) in place of the normal result and resend.
    - Apply the model check of `isolation.md`, section 3, before you use the answer, and again after a resend. On a mismatch, rerun once with `fleet_delegate` on the required settings. Do not save the invalid answer as a step output. If the rerun also fails the check, use the incomplete path below.
    - Read the answer with `fleet_delegate_output`, and follow `next_offset` while `answer.truncated` is true.
    - Extract the JSON object and check it against `<skillDir>/schemas/REVIEW_CANDIDATES_SCHEMA.json`.
@@ -62,17 +71,19 @@ Check that `write only in` is an absolute folder directly inside `WS` (normally 
    {"reviewer": "<your track's label>", "model": "<your track's modelLabel>", "summary": "Review coverage incomplete: <unreviewed paths>.", "positiveFindings": [], "riskScore": 7, "riskLevel": "medium", "verdict": "blocked", "findings": [], "threadActions": []}
    ```
 
-4. **Launch the validate step.** Do as in step 1, with your track's `validate` model and effort, `description: "review step: <track> validate"` and `step: validate` in the prompt (file `$TRACK_DIR/prompts/validate.txt`). Use the checks of step 2 with `schemas/VALIDATED_CANDIDATES_SCHEMA.json`. Save the accepted object as `WS/<track>/validate.json`.
+4. **Launch the validate step.** Do as in step 1, with your track's `validate` model and effort, `description: "review step: <track> validate"` and `step: validate` in the prompt (relative name `prompts/validate.txt`). Use the checks of step 2 with `schemas/VALIDATED_CANDIDATES_SCHEMA.json`. Save the accepted object as `WS/<track>/validate.json`.
 5. **Finalize yourself.** Follow `<skillDir>/references/step.md` as the step agent for `track: <track>`, `step: finalize`. Finalize runs even if nothing was validated. Check your object against `schemas/REVIEW_OUTPUT_SCHEMA.json`, and save it as `WS/<track>/finalize.json`.
 6. **Reply** with one line: `track <track>: complete, <n> findings, riskScore <score>, verdict <verdict>`. Add any model substitution. If the track is incomplete, reply `track <track>: incomplete at <step>: <reason>`.
    - When you accept a review or validate result, keep its fleet `sessionId` and its exact `result_generation` (from `fleet_delegate_output`). Do not use a later generation in its place.
    - Append `acceptedSteps=<compact JSON object>` to the same line, also for an incomplete reply. Use only the keys `review` and `validate`. Each key has `{"sessionId":"<session id>","generation":<positive integer>}`. Leave out steps with no accepted result. Use `{}` if no step passed.
 
-**On a model-retry request from the reviewer:** keep the invalid files in a new subfolder of your write folder (never delete them). Drop the accepted identity of the invalid step and of each step that used its output. Retry the named step only if it has not used its one retry. Rebuild the outputs that depend on it. Do not reuse a validate or finalize output that used the invalid step. Apply the same checks and reply with the new result.
+**On a model-retry request from the reviewer:** create a new subfolder with `track-prompts.py scratch`. Copy each invalid record with `track-prompts.py write <subfolder>/<name>`. Pass the same five launch options to both commands. Give the original record on stdin to `write`.
+
+Drop the accepted identity of the invalid step and of each step that used its output. Retry the named step only if it has not used its one retry. Rebuild the outputs that depend on it. Do not reuse a validate or finalize output that used the invalid step. Apply the same checks and reply with the new result.
 
 ## Rules
 
 - Write only inside `WS/<track>/`. Do not edit the repository, run git commands that change state, post to GitHub or ask for user input.
 - Never change a step's JSON. Save it as returned. Your only own outputs are `candidates.json`, the finalize object and `incomplete.txt`.
-- Launch only the review and validate steps, with `fleet_delegate` only. Allow at most one retry per step for an invalid model.
+- Launch only the review and validate steps, with `fleet_delegate` only. Use at most one fresh attempt per step for model or plan-exit recovery.
 - Launch validate only after you saved an accepted review.

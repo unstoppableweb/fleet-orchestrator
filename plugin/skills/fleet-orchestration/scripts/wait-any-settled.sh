@@ -3,8 +3,8 @@
 # Exit 0 when any listed root's whole tree has been quiet for at least <settle_s> seconds after
 # having been busy. Quiet means: every session of the tree is idle, parked, stopped or failed;
 # the root has no background work; and no delegation of the root is queued, starting or running.
-# Exit 3 if any session of a watched tree waits on an approval; exit 2 if a root is missing or
-# failed; exit 4 at <max_s>.
+# Exit 1 for bad arguments, 2 if a root failed, 3 if a session in a watched tree awaits approval,
+# 4 at <max_s>, or 5 if a root is missing from the session list.
 # Quiet is not done: read the root's transcript tail and its PR.
 # A read that fails or has an unexpected shape counts as busy (never as quiet).
 # Works with bash 3.2 (the macOS default): plain strings, no associative arrays.
@@ -46,7 +46,7 @@ while :; do
     a=$(jq -r --arg r "$r" '[.[]|select((.root==$r or .id==$r) and (.state.state=="awaiting_approval" or .state.state=="awaiting-approval"))|.id]|join(" ")' <<<"$list")
     [ -n "$a" ] && { echo "approval: $r ($a)"; exit 3; }
     st=$(jq -r --arg r "$r" '.[]|select(.id==$r)|.state.state' <<<"$list")
-    [ -z "$st" ] && { echo "missing: $r (not in the session list)"; exit 2; }
+    [ -z "$st" ] && { echo "missing: $r (not in the session list)"; exit 5; }
     [ "$st" = "failed" ] && { echo "failed: $r"; exit 2; }
   done
   for r in "$@"; do

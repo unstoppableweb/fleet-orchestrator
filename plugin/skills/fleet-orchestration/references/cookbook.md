@@ -59,6 +59,17 @@ fleet session tree "$ses"                 # delegates, with status and phase
 fleet watch --session "$ses" --json       # live events
 ```
 
+## Watch CI
+
+Check whether the PR has conflicts. A conflict can prevent CI from starting.
+
+```bash
+gh pr view <PR> --json mergeable,mergeStateStatus
+gh run watch <run-id> --exit-status --interval <seconds>
+```
+
+Use a long interval to preserve the shared API quota. Use a background watcher that sends a notice when CI ends. If GitHub reports a rate limit, wait until its reset time before the next call.
+
 ## Clean up
 
 Choose ONE of the two.
