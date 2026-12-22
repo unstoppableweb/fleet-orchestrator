@@ -9,7 +9,7 @@ This page tells an orchestrator agent what fleet-rs is and how it behaves, so yo
 fleet-rs is a **meta-harness**. It does not replace coding agents such as Claude Code, Codex or Agent Client Protocol (ACP) agents. It runs them side by side, each in a git worktree, and lets them start other agents (delegation), also across providers.
 
 - **One daemon (`fleetd`) per data root.** The data root is `$FLEET_HOME`. The default is `~/.fleet`. Never write into it by hand (see [AGENTS.md](../AGENTS.md), "Rules that are not negotiable").
-- **Thin clients.** The `fleet` command, the desktop app and the MCP server (`fleet mcp`) all talk to the same daemon. A session that you start from the CLI also shows in the app, and the other way round.
+- **Thin clients.** The `fleet` command, the desktop app and the MCP server (`fleet serve mcp`) all talk to the same daemon. A session that you start from the CLI also shows in the app, and the other way round.
 - **Agents outlive clients.** Close the app or the terminal, and the agents keep working.
 - **Version checks.** `fleet status` warns when the running daemon is older than the CLI. A stale daemon looks like a bug: check this before you debug a missing feature. `fleet daemon restart` interrupts running turns. Sessions that can resume are parked, and the next message starts a new turn.
 
@@ -95,7 +95,7 @@ See `fleet-cli`, "Plugins, endpoints, import", and its reference `plugins-endpoi
 ## Interfaces
 
 - **CLI:** every command takes `--json`. Add it whenever you parse output.
-- **Management MCP:** `fleet mcp` (stdio, or `--http`). This repository registers it in [`.mcp.json`](../.mcp.json).
+- **Management MCP:** `fleet serve mcp` (stdio, or `--http`). This repository registers it in [`.mcp.json`](../.mcp.json).
 - **Session tools:** injected into every fleet-run session (see "Delegation").
 - **Event stream:** `fleet watch --json`.
 - **Messages to a session in another project:** use the CLI (`fleet session send <session-id> - --steer --if-state idle,running,parked`). The session-scoped message tool reaches only your own project. A send with `--steer` and `parked` in `--if-state` also wakes a parked session.

@@ -78,6 +78,8 @@ task. Without it, remove the shipping skills below and ask the worker to report 
   merge the integration branch in only on a real conflict. Without one, if it moved and touches
   the same files, merge it in, run the affected checks, and push.
 - Commits follow <the repository's commit rules>.
+- Before each push or post, check commit messages, PR text, reviews, comments, docs and test names.
+  Apply the receiving repository's style and public disclosure rules. Do not post secrets, personal data, or unredacted security reproduction steps publicly (copy any repo-specific screening rules from the orchestrator's AGENTS.md into this brief).
 - Tell the orchestrator when your PR merges, when you are blocked, or when a decision is
   needed. The command and the notice shape are in the worker rules.
 

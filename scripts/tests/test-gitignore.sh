@@ -15,5 +15,13 @@ for p in SETUP.md SETUP-notes.txt board-instructions-app.md local/x runs/brief.m
   plugin/skills/app-dev/SKILL.md .claude/skills/app-dev .agents/skills/app-dev .claude/skills/fleet-orchestration; do ign "$p"; done
 for p in runs/README.md config/repos.example.md queue/README.md queue/example-item.md \
   plugin/skills/repo-dev/SKILL.md plugin/skills/fleet-orchestration/SKILL.md AGENTS.md; do keep "$p"; done
+status=0
+git -C "$t/r" check-ignore -q --no-index SETUP.example.md || status=$?
+if [ "$status" -eq 1 ]; then
+  pass=$((pass+1))
+else
+  failn=$((failn+1))
+  echo "FAIL expected status 1 for SETUP.example.md, got $status"
+fi
 echo "passed $pass, failed $failn (scratch: $t)"
 [ "$failn" -eq 0 ]

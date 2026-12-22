@@ -12,6 +12,14 @@ import sys
 
 
 TRACK_ID = re.compile(r'[a-z0-9][a-z0-9-]*')
+BUILTIN_TRACKS = frozenset({
+    'compliance-a', 'compliance-b', 'methodical-a', 'methodical-b',
+    'security-a', 'security-b',
+})
+
+
+def identity_length(value):
+    return len(value) if isinstance(value, str) else len(json.dumps(value))
 
 
 def absolute(value):
@@ -45,7 +53,8 @@ class Directories(ExitStack):
 
 def checked_assignment(args, paths):
     ws = absolute(args.workspace)
-    if not TRACK_ID.fullmatch(args.track):
+    if (args.track not in BUILTIN_TRACKS
+            and not re.fullmatch(r'custom-[a-z0-9-]+', args.track)):
         raise ValueError('invalid track id')
     ws_fd = paths.open_directory(ws)
     run_fd = paths.open_fd('run.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
@@ -54,10 +63,19 @@ def checked_assignment(args, paths):
         raise ValueError('run.json must be a regular file')
     with open(run_fd, closefd=False) as source:
         run = json.load(source)
+    if run['workspace'] != args.workspace:
+        raise ValueError(f'run.json: workspace differs (expected length '
+                         f'{identity_length(run["workspace"])}, received length '
+                         f'{len(args.workspace)})')
     run_pr = 'null' if run['pr'] is None else str(run['pr'])
-    if (run['workspace'] != args.workspace or run_pr != args.pr
-            or run['reviewedRevision'] != args.reviewed_revision):
-        raise ValueError('run.json differs from launch identity')
+    if run_pr != args.pr:
+        raise ValueError(f'run.json: pr differs (expected length {len(run_pr)}, '
+                         f'received length {len(args.pr)})')
+    revision = run['reviewedRevision']
+    if revision != args.reviewed_revision:
+        raise ValueError(f'run.json: reviewedRevision differs (expected length '
+                         f'{identity_length(revision)}, received length '
+                         f'{len(args.reviewed_revision)})')
     tracks = run['tracks']
     matches = [entry for entry in tracks if entry['id'] == args.track]
     if len(matches) != 1:

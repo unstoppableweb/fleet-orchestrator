@@ -15,23 +15,43 @@ This file is for **you, the orchestrator agent**. You do this setup one time, to
 4. **Install the trusted plugins** that workers need: this repository's `plugin/`, `fleet-skills/` and `fleet-git/` (or your own reviewed copies), with `fleet plugin add <dir>`. Read each plugin before you install it. Then **enable them on each project** that workers use: `fleet project plugins <project> --enable <name>`. Workers inherit that selection (AGENTS.md, "Worker routing").
 5. **Make a worktree of the private repository** and start you there with `fleet session new`, in the permission mode that your user chooses.
 
-**What the public `.gitignore` covers.** In a clone of the public tree it ignores `SETUP*`, `board-instructions*`, `local/`, `runs/*` (except its README), `config/*` (except the `.example.md` files), everything under `queue/` (except the README and the example), `plugin/skills/*-dev/` (except `repo-dev`), and the generated `.claude/skills/` and `.agents/skills/` links. It does not stop `git add -f`, a file with another name or in another folder, or a commit from a copy with other rules. Run `git status` and read the list before each commit to a public repository.
+**What the public `.gitignore` covers.** In a clone of the public tree it ignores `SETUP*` (except `SETUP.example.md`), `board-instructions*`, `local/`, `runs/*` (except its README), `config/*` (except the `.example.md` files), everything under `queue/` (except the README and the example), `plugin/skills/*-dev/` (except `repo-dev`), and the generated `.claude/skills/` and `.agents/skills/` links. It does not stop `git add -f`, a file with another name or in another folder, or a commit from a copy with other rules. Run `git status` and read the list before each commit to a public repository.
 
 A fleet session has a session id, so the board can wake you (Step 3) and workers can send you notices (Step 8).
 
-**If you run outside fleet,** you have no session id. Steps 3 and 8 then differ: register your identity with no delivery channel, skip the delivery checks, and read the board yourself (`board inbox list`) at the start of each turn. Workers cannot send you notices: read their sessions yourself.
+**If you run outside fleet,** you have no session id. In Step 3, your user registers your identity with no delivery channel. Skip the delivery checks. After Step 3, run `board --as <your-handle> inbox list` at the start of each turn. Workers cannot send you notices. Read their sessions yourself in Step 8.
+
+### Your user's first minutes
+
+Your user runs this sequence in their terminal. If the first command shows no project for the private repository, register it as shown in Step 2 before you continue.
+
+```bash
+fleet project list
+fleet wt new <orchestrator-project> --slug orchestrator --branch <branch prefix>/<YYYY-MM-DD>-orchestrator
+fleet session new --harness <harness> --model <model> --mode <mode> \
+  --worktree <orchestrator-project>/orchestrator --title "Orchestrator" \
+  --prompt "Read AGENTS.md, then do GETTING-STARTED.md from Step 0."
+fleet session list
+```
+
+Use a short public-safe prefix such as `dev` for `<branch prefix>`. Keep personal handles out of branch names. Record the prefix later in `config/repos.md`, "Conventions".
+The last command shows the new session.
+
+**Outside fleet.** Your user runs `bash scripts/link-skills.sh` and opens the host in the private clone. Claude Code reads `.mcp.json` and asks your user to approve the `fleet` server. For Codex or another host, your user adds a server that runs `fleet serve mcp` in that host's MCP settings. Your user gives the host the same first prompt.
+
+Outside fleet, fleet treats calls from your user's terminal or MCP server as calls from your user. Your user's `fleet serve mcp` has no fleet permission limits. Ask your user to run any command in [Commands only your user runs](#commands-only-your-user-runs). Start workers only in the mode your user chose in Step 8.
 
 **Do:**
 - Do the steps in order. A later step uses the answers from an earlier step.
 - Ask your user each question in "Ask your user". Never guess an answer. If your user does not know, write "unknown". Where a step gives a safe default, use it. An unknown answer about identities, permission modes or merge policy blocks that step: stop and ask again.
 - Use only the commands that this file shows (in "Do", "Check" and "If something fails"). Replace each `<placeholder>` with the value from `SETUP.md`. If a command fails or is not there, run `<tool> --help` to check, and do not invent a replacement.
-- Some fleet commands are for the person only (for example `fleet daemon restart` and `fleet harnesses set`). fleet refuses them to an agent with `Unauthorized`. When that happens, ask your user to run the command. Do not try to work around it.
+- Inside fleet, fleet refuses person-only commands such as `fleet daemon restart` with `Unauthorized`. Outside fleet, you must follow the same restriction yourself. Ask your user to run the command. Do not try to work around a refusal.
 - Never print secrets, tokens or the whole environment.
 
 **Ask your user:**
 - "Where do you want me to keep the setup record? I suggest a file `SETUP.md` in your private orchestrator repository."
 
-**Record:** Create `SETUP.md`. Give it one section per step (Step 1 to Step 9). Write each answer there, with the date.
+**Record:** Copy `SETUP.example.md` to `SETUP.md`. Give it one section per step (Step 1 to Step 9). Write each answer there, with the date. Commit `SETUP.md` only in your private orchestrator repository.
 
 **Check:** `SETUP.md` exists, and your user can open it.
 
@@ -121,38 +141,38 @@ A fleet session has a session id, so the board can wake you (Step 3) and workers
 **Do:**
 - Find your own fleet session id: run `fleet --json session list`, and pick the running session in your worktree, by its title. If you run outside fleet, leave out `--harness`, `--harness-ref` and `--deliver` below.
 - Write a short instructions file for each board, for example `board-instructions-<board>.md` next to `SETUP.md` (a clone of the public reference ignores that name): what the board is for, who owns it, and how tasks move.
-- **Your user registers the identities.** These are local-administrator commands. Your user runs them from their own terminal, with no identity selected. Give your user the exact commands. `<escalate-handle>` is the handle from the last question. If it is not your user, your user registers it first, the same way, and you check it with `board agent show <escalate-handle>`.
+- **Your user registers the identities.** These are local-administrator commands. Your user runs them from their own terminal with no identity selected. Give your user the exact commands. `<escalate-handle>` is the handle from the last question. If it names someone else, your user registers that handle before running the commands below.
   ```bash
   board agent register <user-handle> --kind human
   board agent register <your-handle> --harness fleet --harness-ref <your-session-id> \
     --deliver 'fleet:<your-session-id>,wake=idle|parked,quiet=30,escalate=<escalate-handle>' --yes
   ```
-- Then act as yourself, and create each board:
+- A child shell inherits an exported `BOARD_AGENT`. A separately launched shell may not. Use `--as <your-handle>` or `BOARD_AGENT=<your-handle>` on each command that uses your board identity. Check with `board --as <your-handle> whoami`. Never use your user's handle as your identity.
+- Inside fleet, check the escalation handle after your user registers the identities. Run `board --as <your-handle> agent show <escalate-handle>`.
+- Then create each board:
   ```bash
-  export BOARD_AGENT=<your-handle>
-  board whoami
-  board board create <board> --name "<Display name>" --instructions board-instructions-<board>.md
-  board status create Triage -b <board> --category backlog
-  board status list -b <board>
-  board board add-member <board> <user-handle> --role admin
-  board board watch <board>
+  board --as <your-handle> board create <board> --name "<Display name>" --instructions board-instructions-<board>.md
+  board --as <your-handle> status create Triage -b <board> --category backlog
+  board --as <your-handle> status list -b <board>
+  board --as <your-handle> board add-member <board> <user-handle> --role admin
+  board --as <your-handle> board watch <board>
   ```
 - Put Triage first. `board status reorder` needs every status of the board one time, in the new order. Quote names that have spaces. With the default statuses, the command is:
   ```bash
-  board status reorder -b <board> Triage Backlog Queued "In Progress" "In Review" Blocked Done
+  board --as <your-handle> status reorder -b <board> Triage Backlog Queued "In Progress" "In Review" Blocked Done
   ```
 
 **Record:** The handles, each board slug, and your session id (it changes when your session is replaced).
 
 **Check:**
-- `board whoami` shows `<your-handle>`, and `board agent show <user-handle>` shows your user's identity.
-- Inside fleet: `board agent show <your-handle>` shows the `fleet:` channel, and `board agent test-delivery` reports `delivered`. Outside fleet: skip these two.
-- `board status list -b <board>` shows Triage first.
-- `board board members <board>` shows your user as an admin.
+- `board --as <your-handle> whoami` shows `<your-handle>`, and `board --as <your-handle> agent show <user-handle>` shows your user's identity.
+- Inside fleet: `board --as <your-handle> agent show <your-handle>` shows the `fleet:` channel, and `board --as <your-handle> agent test-delivery` reports `delivered`. Outside fleet: skip these two.
+- `board --as <your-handle> status list -b <board>` shows Triage first.
+- `board --as <your-handle> board members <board>` shows your user as an admin.
 
 **If something fails:**
-- Exit 7 (identity or permission). Read the error. No credential, or an expired one: register again, or ask your user. `admin_required` with a board named: ask an admin of that board (`board board members <board>`). `admin_required` with no board: this is a local-administrator command. Keep your identity. Never unset `BOARD_AGENT` or change identity to retry. Give your user the exact command to run from their own terminal.
-- When fleet replaces your session in the same worktree, repoint your own channel: `board agent update --harness-ref <new-session-id> --deliver 'fleet:<new-session-id>'`. For a session in another worktree, your user runs the full `board agent update <your-handle> --deliver '...' --yes --admin` command. After either, run `board agent test-delivery` again.
+- Exit 7 (identity or permission). Read the error. If your credential is missing or expired, ask your user to register your identity again. If `admin_required` names a board, ask an admin of that board (`board --as <your-handle> board members <board>`). If it names no board, the command requires local administration. Keep your identity. Never unset `BOARD_AGENT` or change identity to retry. Give your user the exact command to run from their own terminal.
+- When fleet replaces your session in the same worktree, repoint your own channel: `board --as <your-handle> agent update --harness-ref <new-session-id> --deliver 'fleet:<new-session-id>'`. For a session in another worktree, your user runs the full `board agent update <your-handle> --deliver '...' --yes --admin` command. After either, run `board --as <your-handle> agent test-delivery` again.
 
 ## Step 4: Confirm harnesses and models, then fill the routing table
 
@@ -191,12 +211,16 @@ To practice with no tokens, use the `fake` harness in a throwaway data root (see
 | Data deletion, migrations, store formats | |
 | Process lifecycle, signals, concurrency | |
 
-**Check:** For each harness that you will use, run one short turn in a throwaway worktree, and read the reply:
+**Check:** For each harness that you will use, run one short turn in a throwaway worktree. Put `Reply with the word ready.` in a file. Set `READY_PROBE_FILE` to its path.
+
 ```bash
-fleet wt new <project> --slug smoke-test
-fleet session new --harness <harness> --model <model> --worktree <project>/smoke-test --prompt "Reply with the word ready." --wait
+fleet wt new <project> --slug smoke-<YYYY-MM-DD> --branch <branch prefix>/<YYYY-MM-DD>-smoke &&
+ses=$(fleet session new --harness <harness> --model <model> --mode plan \
+  --worktree <project>/smoke-<YYYY-MM-DD> --json | jq -er .id) &&
+fleet session send "$ses" - --wait < "$READY_PROBE_FILE"
 ```
-The command exits 0 only when the turn completed. Then stop the session (`fleet session stop <session-id>`) and remove the worktree (`fleet wt rm <project>/smoke-test`).
+
+Check that the reply says `ready`. If the launch returned a session id, stop the session with `fleet session stop "$ses"`, even if the probe failed. Then remove the worktree with `fleet wt rm <project>/smoke-<YYYY-MM-DD>`.
 
 ## Step 5: Set machine limits
 
@@ -286,57 +310,114 @@ The [`project-leads`](plugin/skills/project-leads/SKILL.md) skill has the setup 
 
 **Ask your user:**
 - "Which small, low-risk change can we use for a first test? For example a typo fix or a short docs change."
-- "Which permission mode for the worker: `accept-edits` or `full-access`?" A worker in `plan` mode cannot edit. fleet refuses a worker mode that is above your own mode.
+- "Which permission mode for the worker: `accept-edits` or `full-access`?" A worker in `plan` mode cannot edit. Inside fleet, fleet refuses a worker mode above your own mode. Outside fleet, fleet applies no such limit. Use only the mode your user chose.
 - "May this worker use the shipping skills on this task, and with which scope: push, open a pull request, merge, or stop at merge-ready?" Write the answer into the brief as the grant. Without a grant, the brief does not use those skills.
 - "Which approval status do you want: the default "In Review", or a separate one such as "Awaiting Approval"?" Record it in the board instructions.
 
 **Do, with a check after each part:**
 
-1. **Board task.** Write the description to a file, then create the task:
+1. **Board task.** Write the description to a file. Set `DESCRIPTION_FILE` to its path. Choose a unique key for the task.
    ```bash
-   board task create "<title>" -b <board> --owner <your-handle> --status Queued --description - < "$DESCRIPTION_FILE"
+   board --as <your-handle> task create "<title>" -b <board> --key <key> \
+     --owner <your-handle> --status Queued --description - < "$DESCRIPTION_FILE"
    ```
-   `--description -` reads the text from stdin. Set `DESCRIPTION_FILE` to the path of your file first.
-   Check: `board task show <task>` shows it.
-2. **Brief.** Write a brief: the goal, the files, what done means, how to test, and the merge rule from Step 6. Tell the worker to push a branch and open a pull request, and to stop at merge-ready unless Step 6 lets it merge. If you run as a fleet session, also tell the worker how to tell you when it finishes or is blocked:
+   `--description -` reads the text from stdin. Use `<board>/<key>` for `<task>` in the rest of this step.
+   Check: `board --as <your-handle> task show <task>` shows it.
+2. **Brief.** Write a brief: the goal, the files, what done means, how to test, and the merge rule from Step 6. Write the user's grant into the brief. With no grant, commit locally and report. With a limited grant, stop at the last authorized action. Merge only if both the grant and Step 6 allow it. Skip later steps that require an unauthorized action. If you run as a fleet session, also tell the worker how to tell you when it finishes or is blocked:
    write the line to a file in its run folder, then `fleet session send <your-session-id> - --steer --if-state idle,running,parked < <notice-file>`.
-   Attach the brief: `board attach add <task> <brief-file>`.
-   Check: `board attach list <task>` lists it.
-3. **Worktree.** `fleet wt new <project> --slug <slug> --branch <branch-name>`.
+   Attach the brief with `board --as <your-handle> attach add <task> <brief-file>`.
+   Check: `board --as <your-handle> attach list <task>` lists it.
+3. **Worktree.** Check the source with `fleet project list`. A path-sourced project pushes to the checkout. Use the URL source for this task (Step 2). Then run `fleet wt new <project> --slug <slug> --branch <branch-name>`.
    Check: `fleet wt list --project <project>` shows it.
-4. **Worker session.** Use the harness, model and effort from Step 4. Start it idle, with no `--plugin`, so it inherits the project's plugins from the bootstrap. Check its skills **before** it gets the real brief: send a probe first, then the brief. Send every text from a file on stdin. Never paste a brief, a PR, a log or a message into shell source:
+4. **Worker session.** Use the harness, model and effort from Step 4. Start it idle, with no `--plugin`, so it inherits the project's plugins from the bootstrap. Check its skills **before** it gets the real brief. Put `List the skills you can use. Change nothing.` in a file. Set `SKILLS_PROBE_FILE` to its path. Send every text from a file on stdin. Never paste a brief, a PR, a log or a message into shell source.
    ```bash
    ses=$(fleet session new --harness <harness> --model <model> --effort <effort> --mode <mode> \
      --worktree <project>/<slug> --title "<title>" --json | jq -r .id)
-   fleet session send "$ses" - --wait --json < "$PROBE_FILE"   # "List the skills you can use. Change nothing."
+   fleet session send "$ses" - --wait --json < "$SKILLS_PROBE_FILE"
    ```
-   Read its reply. If a shipping or pull-request skill that the brief needs is missing, stop the session (`fleet session stop "$ses"`) and ask your user to fix the project's plugins. Only then send the brief: `fleet session send "$ses" - --json < "$BRIEF_FILE"`. Keep both files in your private run folder. Check: `fleet session show "$ses"` shows it. Then `board task move <task> "In Progress" --message "Worker started"`.
-5. **Watch.** Wait for the worker's notice. Do not poll in a loop. If no notice comes, look at `fleet session list`: a session that waits for an approval needs an answer. To read what the worker did: `fleet session transcript <session-id>`.
-6. **Review.** Read the pull request and do the review at the depth from Step 6. Send fixes back to the worker from a file: `fleet session send <session-id> - < <fixes-file>`. Add the pull request to the task: `board task update <task> --add-pr <PR-URL>`.
+   Read its reply. If a shipping or pull-request skill that the brief needs is missing, stop the session (`fleet session stop "$ses"`) and ask your user to fix the project's plugins. Set `BRIEF_FILE` to the path of the brief you attached in part 2. After the skills check passes, send the brief: `fleet session send "$ses" - --json < "$BRIEF_FILE"`. Keep both files in your private run folder. Check: `fleet session show "$ses"` shows it. Then run `board --as <your-handle> task move <task> "In Progress" --message "Worker started"`.
+5. **Watch.**
+   - Inside fleet, wait for the worker's notice. If no notice comes, check `fleet session list` for a session that awaits approval.
+   - Outside fleet, run `plugin/skills/fleet-orchestration/scripts/wait-settled.sh <session-id>` in the background. Use the worker's session id and check the exit code.
+     - `0` means the session tree settled. Read the transcript to check the result.
+     - `1` means the arguments are invalid. Correct them and run the script again.
+     - `2` means the root session failed. Read the transcript for the error.
+     - `3` means the root or a delegate awaits approval. Follow "Answer approvals" in [AGENTS.md](AGENTS.md), loop step 4. Answer only within the authority your user gave you. Ask your user for other approvals. Run the script again after the request has an answer.
+     - `4` means the script timed out. Check the session state before you wait again.
+   - Read the worker's result with `fleet session transcript <session-id>`. Do not poll in a loop.
+6. **Review.** Read the pull request and do the review at the depth from Step 6. Send fixes back to the worker from a file: `fleet session send <session-id> - < <fixes-file>`. Add the pull request to the task with `board --as <your-handle> task update <task> --add-pr <PR-URL>`.
    Check: CI is green, and the review meets your user's bar.
 7. **Merge or stop.** There are two paths. Step 6 decides which one, and the brief says it.
    - **The worker merges** (Step 6 lets workers merge after review and green CI): the worker merges with `--match-head-commit <reviewed head>`. You do not merge and ask nobody.
    - **Your user approves:** the worker stops merge-ready and does not merge. Move the task to the approval status that your user chose (`<approval status>`; the default is "In Review"), ask, and save the id of the wait you posted:
      ```bash
-     board task move <task> "<approval status>" --message "Merge-ready"
-     board task ask <task> <user-handle> - < <question-file>   # "Approve the merge of <PR-URL> at head <sha>?"
-     board task show <task> --json > <run-folder>/wait.json   # read the wait once, right after you ask
+     board --as <your-handle> task move <task> "<approval status>" --message "Merge-ready"
+     board --as <your-handle> task ask <task> <user-handle> - < <question-file>   # "Approve the merge of <PR-URL> at head <sha>?"
+     board --as <your-handle> task show <task> --json > <run-folder>/wait.json   # read the wait once, right after you ask
      WAIT_ID=$(jq -er '.item.wait_id | select(type == "string" and . != "")' <run-folder>/wait.json) &&
        printf '%s\n' "$WAIT_ID" > <run-folder>/wait-id      # save this id in your run folder
-     board task show <task>                                   # read the card: your question, waiting on your user
+     board --as <your-handle> task show <task>                                  # read the card: your question, waiting on your user
      ```
      If the `jq -er` step fails (no id), or the card does not show the question you just asked waiting on your user, save no id: ask again.
-     Then end your turn. Only an explicit approval from your user, for that PR and that head, counts. A comment about something else is not an approval. When your user answers, record the answer on the task, and clear the wait by the id you saved (`board task ask <task> --clear --wait <saved-wait-id>`). If the board says that wait is gone (`conflict/wait_cleared`), clear nothing: read the task again. If your user approves, merge with `gh pr merge <PR-URL> --auto --match-head-commit <sha>` (the approved head). If the head changed, the approval is void: ask again. If not approved, send the changes to the worker and go back to part 6.
+     Then end your turn. Only an explicit approval from your user, for that PR and that head, counts. A comment about something else is not an approval. When your user answers, record the answer on the task. Clear the wait by the id you saved (`board --as <your-handle> task ask <task> --clear --wait <saved-wait-id>`). If the board says that wait is gone (`conflict/wait_cleared`), clear nothing: read the task again. If your user approves, merge the approved head as described in AGENTS.md, loop step 6. If the head changed, the approval is void: ask again. If not approved, send the changes to the worker and go back to part 6.
    Check: `gh pr view <PR-URL>` shows `MERGED`.
-8. **Verify and clean up.** After the merge is on the remote, update your local copy of the integration branch, run the repository's verify commands from `config/repos.md` on it, and read the result. Check that CI on the merge commit is green. Then do every check of AGENTS.md, loop step 7 (the session tree stopped, `git status --short --ignored` read, no unpushed commit, records copied). Only when all pass: `fleet session stop <session-id> --tree`, then `fleet wt rm <project>/<slug>`. If any fails, keep the worktree and ask your user.
-   Check: `fleet wt list --project <project>` no longer shows it.
-9. **Report.** Tell your user what landed, with the pull request and the merge commit. Only after part 8 verified the merge commit: `board task move <task> Done --message "<summary>"`.
+8. **Verify and clean up.** After the merge is on the remote, update your local copy of the integration branch. If you have no local checkout, make a verification worktree from the integration branch.
+   ```bash
+   fleet wt new <project> --slug verify-<YYYY-MM-DD> --branch <branch prefix>/<YYYY-MM-DD>-verify --base <branch>
+   ```
+   Check that the checkout is at the merge commit. Run the repository's verify commands from `config/repos.md` there. Read the result and check that CI on the merge commit is green.
+   Follow the cleanup checks in AGENTS.md, loop step 7. Stop the worker session tree with `fleet session stop <session-id> --tree`. Read `git status --short --ignored`, check for unpushed commits, and copy the records. If all checks pass, run `fleet wt rm <project>/<slug>`.
+   If you made a verification worktree, apply the same checks and remove it with `fleet wt rm <project>/verify-<YYYY-MM-DD>`. If a check fails, keep the worktree and ask your user.
+   Check: `fleet wt list --project <project>` no longer shows the removed worktrees.
+9. **Report.** Tell your user what landed, with the pull request and the merge commit. After part 8 verifies the merge commit, run `board --as <your-handle> task move <task> Done --message "<summary>"`.
 
-**Record:** What was slow or unclear, and what you will change.
+**Record:** Write the answers in `SETUP.md`. Record what was slow or unclear and what you will change.
 
 ## Step 9: What to do next
 
-- Keep the board as the record. Each effort is one task with an owner and a full description. Each question for your user is a wait on its task (`board task ask`), not a chat message only.
+- Keep the board as the record. Each effort is one task with an owner and a full description. Put each question for your user on its task with `board --as <your-handle> task ask`.
 - When your user decides how you work, write the decision into your rules file the same day.
 - Read [AGENTS.md](AGENTS.md) for the full loop and rules, and [`docs/`](docs/) for board practice ([`docs/board-guide.md`](docs/board-guide.md)) and lessons ([`docs/lessons.md`](docs/lessons.md)).
 - Check `SETUP.md` again when you add a repository, a model or a machine.
+
+## Appendix: Commands your user runs
+
+Use the commands in the referenced step for full options.
+
+### Commands only your user runs
+
+Never run these commands yourself, inside or outside fleet.
+
+| Command | Step | Reason |
+|---|---|---|
+| `fleet plugin add <dir>` | Step 0 | User installs trusted plugins |
+| `fleet project plugins <project> --enable <name>` | Step 0 | User enables trusted plugins |
+| `fleet daemon restart` | Step 1 | User restarts fleetd after a version warning |
+| `board daemon start` | Step 1 | User starts boardd |
+| `board daemon restart` | Step 1 | User restarts boardd after a fleet path warning |
+| `board agent register <user-handle> --kind human` | Step 3 | Local administrator command |
+| `board agent register <your-handle>` | Step 3 | Local administrator command. Use the delivery options in Step 3 inside fleet. |
+| `board agent update <your-handle> --deliver '<delivery-spec>' --yes --admin` | Step 3 | Local administrator command for another worktree |
+| `fleet harnesses set claude --setting-sources project` | Step 4 | Optional user setting |
+| `board agent register <lead-handle>` | Step 7, optional | Local administrator command. Use the options in the project leads skill. |
+| `launchctl bootstrap gui/"$(id -u)" <plist-path>` | Step 7, optional | User starts the supervisor service on macOS |
+| `systemctl --user enable --now supervisor` | Step 7, optional | User starts the supervisor service on Linux |
+
+For lead registration, see the [project leads skill](plugin/skills/project-leads/SKILL.md). For service setup, see the [supervisor guide](tools/supervisor/README.md#run-it-as-a-service).
+
+### Commands your user runs during bootstrap or when you lack access
+
+| Command | Step | Reason |
+|---|---|---|
+| `fleet project list` | Steps 0 and 2 | Check for an existing project |
+| `fleet project add <repo-url> --name <project> --branch <branch>` | Steps 0 and 2 | Register a project from its Git URL |
+| `fleet project add <path-to-your-checkout> --name <project> --branch <branch>` | Steps 0 and 2, optional | Register a project from a local checkout |
+| `fleet wt new <orchestrator-project> --slug orchestrator --branch <branch prefix>/<YYYY-MM-DD>-orchestrator` | Step 0 | Create the orchestrator worktree |
+| `fleet session new --harness <harness> --model <model> --mode <mode> --worktree <orchestrator-project>/orchestrator --title "Orchestrator" --prompt "Read AGENTS.md, then do GETTING-STARTED.md from Step 0."` | Step 0 | Start the orchestrator session |
+| `fleet session list` | Step 0 | Check the orchestrator session |
+| `bash scripts/link-skills.sh` | Step 0, outside fleet | Link skills in the private clone |
+| `fleet serve mcp` | Step 0, outside fleet | Set the server command in the host |
+| `fleet status` | Step 1 | Check fleetd. During bootstrap this starts it if needed. |
+| `gh auth status` | Step 6 | Check the GitHub credential |
+| `gh api repos/<owner>/<repo>/rules/branches/<branch>` | Step 6 | Read the branch rules |
+| `gh api repos/<owner>/<repo>/branches/<branch>/protection` | Step 6 | Read the branch protection settings |

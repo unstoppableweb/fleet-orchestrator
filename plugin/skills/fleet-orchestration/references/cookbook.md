@@ -109,7 +109,7 @@ Then start the new session with `--worktree <project>/$slug`.
 
 ## Board updates
 
-Run these as your own board identity (`export BOARD_AGENT=<your-handle>`).
+Run these as your own board identity (`export BOARD_AGENT=<your-handle>`). A separate command runner may not inherit `BOARD_AGENT`, so give `--as <your-handle>` on each board command or start the line with `BOARD_AGENT=<your-handle>`.
 
 ```bash
 board task list -b <board>

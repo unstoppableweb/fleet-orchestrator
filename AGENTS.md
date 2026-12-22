@@ -66,7 +66,7 @@ Do this before anything else when you take over a loop that was already running 
 ## How you reach fleet
 
 - **The `fleet` CLI** is the normal interface when it is installed and the daemon answers (GETTING-STARTED Step 1). Add `--json` when you parse output.
-- **The management MCP server** (`fleet mcp`) is registered in [`.mcp.json`](.mcp.json); your host must load it, with `fleet` on its `PATH` (`fleet-mcp` skill).
+- **The management MCP server** (`fleet serve mcp`) is registered in [`.mcp.json`](.mcp.json); your host must load it, with `fleet` on its `PATH` (`fleet-mcp` skill).
 - **The delegation tools** (`fleet_delegate` and related tools) exist only when you run inside fleet, and they work in your own project. To put work into another repository, create a worktree and a session in that project with the CLI, or start a project lead there (see "Project leads").
 - **Use the CLI to message a worker in another project.** The session-scoped message tool reaches only sessions in your own project. Write the message to a file, then send the file on stdin (never put message text in shell source):
   `fleet --json session send <session-id> - --steer --if-state idle,running,parked < <message-file>`
@@ -147,10 +147,18 @@ Your user can change the numbers (GETTING-STARTED Step 6). Record the values in 
 
 The count is per PR. Each phase PR and each new PR starts at zero. You enforce the limit, not the review skill. Put it in every brief.
 
+#### Failed review tracks and launchers
+
+- **Tool or provider failure.** Keep all valid tracks and the evidence from the failed attempt. Do not delete or overwrite that evidence. Verify that the failed track agent and all its descendants have stopped before you retry. If the launch never started, verify that no attempt or queued launch exists. If you cannot verify settlement, report the track as incomplete.
+- **One track retry.** Retry only the failed or missing track, once, in a fresh `<track id>-retry` directory inside the same live run. Never reuse a finished run folder. Never stack another retry for the same fault. Missing or unchecked evidence is a completeness problem. Any completeness problem or unaccepted confirmed prior finding caps the score at 7 and blocks a pass.
+- **Integrity failure.** A failed check of protected evidence or a confirmed review write outside the run directory stops the run at once. Start no retry. Do not move, replace, or delete suspect files. Report the affected paths.
+- **Missing defect ID.** Never infer or invent a missing defect ID. Allow one fresh verifier only if the first answer and its one resend are otherwise valid and omit a required defect ID. Check the replacement once. If it still fails, fail the verification and report it as incomplete.
+- **Launcher settlement.** Before you start a replacement review launcher in the same worktree, verify that the previous launcher is in a terminal state and has no active descendants. An idle, parked, or unreadable state gives no proof of settlement. Wait for terminal settlement or use a fresh worktree at the same head.
+
 ### 6. Integrate and verify
 
 - **Merge only as `<config/repos.md>` allows:** who approves, queue or direct, and the strategy.
-- **A merge binds the head.** Every merge names the head that was reviewed or approved: `gh pr merge <PR-URL> --auto --match-head-commit <sha>`. If the head changed after the review or the approval, that approval is void: review and ask again.
+- **A merge binds the head.** For a merge queue, use `gh pr merge <PR-URL> --auto --match-head-commit <sha>`. For a direct merge after required checks pass, use `gh pr merge <PR-URL> --<method> --match-head-commit <sha>`, where `<method>` is the configured `squash`, `merge`, or `rebase`. Use the reviewed or approved head for `<sha>`. If the head changed after the review or the approval, that approval is void: review and ask again.
 - **With a merge queue,** workers add the PR that way and the queue applies its strategy. Never use `--admin`, and never skip the queue or the checks. A branch does not need the integration branch merged in only to be current. Merge it by hand only on a real conflict.
 - **When your user approves merges,** the PR stops merge-ready (review done, CI green, test plan and results on the task). Move the task to the approval status and post the approval wait. Merge only after your user approves. Your user can name classes of PRs that need no approval (for example tests only, or planning docs only). Record them in `<config/repos.md>`, and check each such PR against the class before it merges.
 - **Stack on blocked work.** If the next change depends on a blocked PR, use that PR as its base. If the blocked PR is risky or likely to change substantially, start independent work. Name the stack in each PR body and on its task. Review each PR to the integration standard. Resolve conflicts by merging into the lowest affected PR first. Never rebase or force-push the stack. Merge the stack in order with the required approval for each PR.

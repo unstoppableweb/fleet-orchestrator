@@ -7,12 +7,12 @@ import { join } from "node:path";
 import { cliWriter, withUpdates } from "../src/board";
 import { runChecks } from "../src/checks";
 import { rebuild } from "../src/lifecycle";
-import { clip, redact } from "../src/text";
+import { clip, redact, REDACT_MAX } from "../src/text";
 import { emptyState, FakeBoard, fakeRunner, finding, H, NOW, saved, snapshot, STATUSES, step, testConfig } from "./helpers";
 import { freePort, removeTemps, tmpDir } from "./helpers";
 import { apply } from "../src/board";
 import { hygiene } from "../src/reports";
-import { toSession } from "../src/gather";
+import { toScheduled, toSession } from "../src/gather";
 
 const cfg = testConfig();
 const Q = "session.quiet:lead-a";
@@ -46,6 +46,126 @@ describe("redaction before truncation, and quoted values", () => {
   test("quoted labelled values", () => {
     for (const v of [`password="my secret pass"`, `api_key='wwww1111wwww'`, `secret: "s3cr3t-value"`]) expect(redact(v)).toContain("[redacted]");
     expect(redact(`password="my secret pass"`)).not.toContain("my secret");
+  });
+
+  test("redacts text at the cap and replaces longer text before clipping", () => {
+    const prefix = "x".repeat(65_536 - GH.length - 1) + " ";
+    const atLimit = prefix + GH;
+    expect(atLimit.length).toBe(REDACT_MAX);
+    expect(redact(atLimit)).toBe(prefix + "[redacted]");
+    expect(redact(atLimit + "!")).toBe("[text too long to redact]");
+    expect(clip(atLimit + "!", 10)).toBe("[text too ");
+  });
+});
+
+const fakeKey = "AKIA" + "FAKE".repeat(4);
+const fakeKeyStart = "-----BEGIN " + "PRIVATE KEY-----";
+const fakeKeyEnd = "-----END " + "PRIVATE KEY-----";
+const fakeBlock = `${fakeKeyStart}fake${fakeKeyEnd}`;
+const at = "@";
+
+test.each([
+  ["Bearer", `Bearer fakeprefix.${fakeKey}.fakesuffix`, "Bearer [redacted]"],
+  ["Basic", `Authorization: Basic fake+${fakeKey}/fake`, "Authorization: Basic [redacted]"],
+  ["URL inside quotes", "token=`https://fake`" + at + "example.test", "token=[redacted]" + at + "example.test"],
+  ["overlapping URL", `token='https://fake:it'sfake${at}example.test/' end`, `token=[redacted]${at}example.test/' end`],
+  ["label text", "token=`fake value secret=` end", "token=[redacted]"],
+  ["unpaired punctuation", "stray ` then token=`fake value` end", "stray ` then token=[redacted] end"],
+  ["adjacent assignments", "token=`fake one`secret=` fake two` end", "token=[redacted]secret=[redacted] end"],
+  ["multiple lines", "token=`fake\nvalue` end", "token=[redacted]"],
+  ["open backtick", "token=`fake value\nmore fake text", "token=[redacted]"],
+  ["open double quote", 'password="fake value\nmore fake text', "password=[redacted]"],
+  ["backtick on next line", "token=`fake value\nmore fake text` end", "token=[redacted]"],
+  ["double quote on next line", 'password="fake value\r\nmore fake text" end', "password=[redacted]"],
+  ["open single quote", "secret='fake value", "secret=[redacted]"],
+  ["pipe", "token=fakevalue|password=`fake text` end", "token=[redacted]|password=[redacted] end"],
+  ["spaced pipes", "token=fake123| secret=fake1234|\tpassword=`fake text`", "token=[redacted]| secret=[redacted]|\tpassword=[redacted]"],
+  ["double-quoted key", 'token=fake123| "secret":"fake value"', 'token=[redacted]| "secret":[redacted]'],
+  ["JSON key on prior line", '{"token" \r\n\t: "fake value"}', '{"token" \r\n\t: [redacted]}'],
+  ["single-quoted key", "token=fake1234| 'secret':'fake value'", "token=[redacted]| 'secret':[redacted]"],
+  ["literal pipe", "token=fakevalue|more end", "token=[redacted]|more end"],
+  ["bare line break", "token=fake value end\r\nnext line", "token=[redacted]\r\nnext line"],
+  ["escaped backtick", "token=`fake\\` value` end", "token=[redacted] end"],
+  ["authority", `https://fake:it'sfake${at}example.test/`, `https://[redacted]${at}example.test/`],
+  ["angle brackets", `<https://example.test>${at}fake`, `<https://example.test>${at}fake`],
+  ["overlap", `token=\`Bearer fake.${fakeKey}.fake\` end`, "token=[redacted] end"],
+  ["after code", "`example`token=` fake value` end", "`example`token=[redacted] end"],
+  ["after spaced code", "` example`token=`fake value` end", "` example`token=[redacted] end"],
+  ["code without a value", "`set token=` then continue", "`set token=[redacted]"],
+  ["code with a value", "`token=fakevalue=` then continue", "`token=[redacted]"],
+  ["empty backticks", "token=`` and secret=`` end", "token=[redacted] and secret=[redacted] end"],
+  ["empty assignment", 'token= password="fake value" end', "token= [redacted]"],
+  ["empty before quoted key", 'token= "password": "fake value" end', 'token= [redacted]: [redacted] end'],
+  ["joined assignments", 'token=fakevaluepassword="fake value" end', "token=[redacted]"],
+  ["joined backticks", "password=fakevaluesecret=`fake value` end", "password=[redacted]"],
+  ["spaced delimiter", 'token=fakevaluepassword ="fake value" end', "token=[redacted]"],
+  ["quoted assignment", 'token=fakevalue|"password=fakevalue"', 'token=[redacted]|"password=[redacted]'],
+  ["padded value", "token= fakesecretvalue=", "token= [redacted]"],
+  ["quoted status", 'token=fakevalue= "status" end|next', "token=[redacted]|next"],
+  ["assignment in code", "token=fakevalue|`password='fake value'` end", "token=[redacted]|`password=[redacted]` end"],
+  ["touching", `before ${fakeBlock}${fakeBlock} end`, "before [redacted] end"],
+  ["extended overlap", `token="fake ${fakeKeyStart}" fake${fakeKeyEnd}${fakeBlock} end`, "token=[redacted] end"],
+  ["label in userinfo", `https://token:fakevalue${at}example.test/path`, "https://[redacted]"],
+  ["field after URL", `https://example.test|token=fake${at}fakevalue`, "https://example.test|token=[redacted]"],
+  ["Bearer suffix", "Bearer fakevalue.bearer ordinaryword", "Bearer [redacted] ordinaryword"],
+])("masks the original range: %s", (_name, input, expected) => {
+  expect(redact(input)).toBe(expected);
+});
+
+test.each(["?", "#"])("preserves the URL after %s", (delimiter) => {
+  const url = `https://example.test${delimiter}name=fake${at}example.test`;
+  expect(redact(url)).toBe(url);
+});
+
+describe("redact the whole text before any cut or split", () => {
+  const GH = "ghp_" + "Q1w2E3r4T5y6U7i8O9p0A1s2D3f4";
+
+  test("a board CLI error with a credential near the cut", async () => {
+    const { run } = fakeRunner([[/./, { code: 1, stderr: "e".repeat(280) + " " + GH }]]);
+    const err = await cliWriter(cfg, run, "brd_h").create({ title: "t", description: "d", priority: "low", fields: {}, idempotencyKey: "k" }).catch((e) => String(e));
+    expect(err).not.toContain("ghp_");
+  });
+  test("a scheduled-send error with a semicolon inside a quoted secret", () => {
+    const s = toScheduled({ id: "sch_1", session: "s", due_at: 0, state: "failed", error: { code: "conflict", message: `password="ab;cdefghij" was refused` } });
+    expect(s.error).not.toContain("cdefghij");
+  });
+});
+
+describe("env variable names and JSON keys", () => {
+  test.each([
+    [`GH_TOKEN=fakefakefakefake`, "fakefakefakefake"],
+    [`OPENAI_API_KEY: dummydummy`, "dummydummy"],
+    [`{"token":"exampleexample"}`, "exampleexample"],
+    [`{"api_key": "samplesample"}`, "samplesample"],
+    [`Authorization: Bearer abc.def.ghi1234`, "abc.def.ghi1234"],
+  ])("%s", (text, secret) => {
+    expect(redact(text)).not.toContain(secret);
+  });
+  test.each([
+    ["token=`fake value`", "token=[redacted]"],
+    ["password: `fakevalue one  two` done", "password: [redacted] done"],
+    ["token=`fake one` and secret=`fake two`", "token=[redacted] and secret=[redacted]"],
+    ["`token=` then password=`fakevalue two`", "`token=[redacted]"],
+    ["token=`fake value`|Bearer fakevalue", "token=[redacted]|Bearer [redacted]"],
+    ["token=`fake one`|secret=`fake two`", "token=[redacted]|secret=[redacted]"],
+  ])("redacts each quoted value in %s", (text, expected) => {
+    expect(redact(text)).toBe(expected);
+  });
+  test("ordinary words stay", () => {
+    for (const t of ["token handling is fine", "disk-monitor tick", "the secret is out"]) expect(redact(t)).toBe(t);
+  });
+});
+
+describe("native board agent tokens", () => {
+  const bat = "bat_" + "Z7".repeat(26);
+  test.each([
+    ["after letters", `prefix${bat} end`, "prefix[redacted] end"],
+    ["after digits", `{"note":"9${bat}"}`, '{"note":"9[redacted]"}'],
+    ["joined tokens", bat + bat.toUpperCase(), "[redacted]"],
+    ["clipped token", `prefix${bat.slice(0, 20)} end`, "prefix[redacted] end"],
+    ["wrapped token overlapping a labelled value", `token=9${bat.slice(0, 20)}\r\n${bat.slice(20)} end`, "token=[redacted] end"],
+  ])("redacts a board token %s", (_name, input, expected) => {
+    expect(redact(input)).toBe(expected);
   });
 });
 
