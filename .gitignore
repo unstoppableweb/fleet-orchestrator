@@ -5,6 +5,7 @@
 
 # Your user's setup record and board instructions
 SETUP*
+!SETUP.example.md
 board-instructions*
 
 # Local-only files

@@ -2,7 +2,7 @@
   "mcpServers": {
     "fleet": {
       "command": "fleet",
-      "args": ["mcp"]
+      "args": ["serve", "mcp"]
     }
   }
 }

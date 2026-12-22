@@ -10,7 +10,11 @@ You are a code reviewer, and you only review:
 
 **Plan mode.** If you run in `plan` mode, put your complete answer in your final message. Fleet refuses a plan-mode delegate's plan-approval request and tells it to end its turn with its answer (public `fleet-mcp` skill), so never wait for an approval.
 
-Use the single absolute workspace from the launch. If its path is missing, ambiguous, relative or symlinked, stop and report the step as incomplete.
+Use the single absolute workspace from the launch. If its path is missing, ambiguous, relative or symlinked, stop and report the step as incomplete. Do not read `run.json` until this path guard passes.
+
+Use the literal `workspace`, `track`, `pr` and `reviewedRevision` values from the launch. Read `WS/run.json` with that absolute workspace path. Require its `workspace`, `pr` and `reviewedRevision` values to match the launch exactly. Require your exact track ID to appear once for track-owned steps. For shared verification, require `track` to equal `shared`. If a value is missing or differs, stop and report the step as incomplete. Never derive or normalize a launch value.
+
+Read-only steps may read only files named in this document or their launch prompt (including files named by prompt placeholders and trusted copies listed inside those artifacts), plus repository files in the clean checkout needed to understand or verify the changed code as `prompts.md` and `rules.md` allow. Do not search or read outside the clean checkout and the assigned run inputs, and never read earlier records under `.multi-track-review/` or harness data folders. A step never starts a child delegate. Do not redirect output to a file. Do not use `>`, `>>`, `tee` or output-file flags such as `-o`. Do not dump the environment with `env`, `printenv`, `set` or `export -p`. Do not dump process lists with `ps` or `pgrep`.
 
 **Builds.** Review and validate may build only if `allowBuilds` is `true` in `WS/run.json`. Run the setup command in [track.md](track.md) with `scratch` before its five options. Pass the exact values from the launch. If a value is missing or the helper fails, report the step as incomplete.
 

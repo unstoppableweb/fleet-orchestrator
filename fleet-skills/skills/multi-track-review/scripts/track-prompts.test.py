@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -51,6 +52,24 @@ class TrackPromptsTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertEqual(result.stdout, '')
         self.assertEqual(set(self.root.rglob('*')), before)
+        return result
+
+    def test_builtin_tracks_match_step_documentation(self):
+        step = SCRIPT.parents[1] / 'references' / 'step.md'
+        rows = step.read_text().splitlines()
+        header = rows.index('| `track` | Section | Notes |')
+        track_ids = set()
+        for line in rows[header + 2:]:
+            if not line.startswith('|'):
+                break
+            first_column = line.split('|')[1]
+            first_column_ids = re.findall(r'`([^`]+)`', first_column)
+            step_label = re.search(r'\(step `([^`]+)`\)', first_column)
+            if step_label:
+                first_column_ids.remove(step_label.group(1))
+            track_ids.update(first_column_ids)
+        documented = track_ids - {'custom-<id>', 'shared'}
+        self.assertEqual(set(HELPER.BUILTIN_TRACKS), documented)
 
     def test_omitted_worktree_segment_creates_no_stray_parents(self):
         for track in ('methodical-a', 'security-a'):
@@ -155,11 +174,13 @@ class TrackPromptsTest(unittest.TestCase):
 
     def test_track_write_checks_run_identity_and_membership(self):
         self.assertEqual(self.invoke().returncode, 0)
-        unlisted = self.ws / 'unlisted'
+        unlisted_track = 'custom-unlisted'
+        unlisted = self.ws / unlisted_track
         unlisted.mkdir()
         for directory, changes, reason in (
-                (unlisted, {'track': 'unlisted'}, 'track must appear exactly once'),
-                (self.ws / self.track, {'pr': '43'}, 'differs from launch identity')):
+                (unlisted, {'track': unlisted_track}, 'track must appear exactly once'),
+                (self.ws / self.track, {'pr': '43'},
+                 'run.json: pr differs (expected length 2, received length 2)')):
             with self.subTest(changes=changes):
                 result = self.track_output('write', directory, 'out.txt', **changes)
                 self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -235,6 +256,20 @@ class TrackPromptsTest(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.refused_without_writes(**changes)
 
+    def test_unknown_builtin_in_run_is_refused_without_writes(self):
+        track = 'methodical-unknown'
+        self.run['tracks'] = [{'id': track}]
+        self.save_run()
+        result = self.refused_without_writes(track=track, **{'write-only-in': str(self.ws / track)})
+        self.assertIn('invalid track id', result.stderr)
+
+    def test_bare_custom_prefix_is_refused_without_writes(self):
+        track = 'custom-'
+        self.run['tracks'] = [{'id': track}]
+        self.save_run()
+        result = self.refused_without_writes(track=track, **{'write-only-in': str(self.ws / track)})
+        self.assertIn('invalid track id', result.stderr)
+
     def test_retry_uses_only_the_recorded_directory(self):
         retry = self.track + '-retry'
         self.refused_without_writes(**{'write-only-in': retry})
@@ -255,14 +290,29 @@ class TrackPromptsTest(unittest.TestCase):
         self.save_run()
         self.refused_without_writes(**{'write-only-in': retry})
 
-    def test_missing_or_mismatched_run(self):
-        for key in ('workspace', 'pr', 'reviewedRevision'):
-            with self.subTest(key=key):
-                original = self.run[key]
-                self.run[key] = 'mismatch'
+    def test_identity_mismatches_report_fields_and_lengths_without_values(self):
+        cases = (
+            ('workspace', str(self.root / 'expected-workspace'), self.args['workspace'], {}),
+            ('pr', 84, '42', {'pr': '42'}),
+            ('reviewedRevision', 'expected-revision-fixture', 'received-revision-fixture',
+             {'reviewed-revision': 'received-revision-fixture'}),
+        )
+        for field, expected, received, changes in cases:
+            with self.subTest(field=field):
+                original = self.run[field]
+                self.run[field] = expected
                 self.save_run()
-                self.refused_without_writes()
-                self.run[key] = original
+                result = self.refused_without_writes(**changes)
+                expected_text = str(expected) if field == 'pr' else expected
+                self.assertIn(
+                    f'{field} differs (expected length {len(expected_text)}, '
+                    f'received length {len(received)})',
+                    result.stderr,
+                )
+                self.assertNotIn(str(expected), result.stderr)
+                self.assertNotIn(received, result.stderr)
+                self.run[field] = original
+                self.save_run()
         (self.ws / 'run.json').unlink()
         self.refused_without_writes()
 
@@ -299,13 +349,15 @@ class TrackPromptsTest(unittest.TestCase):
         self.refused_without_writes()
 
     def test_branch_run_and_custom_track(self):
-        track = 'custom-test--evidence-'
-        self.run.update(pr=None, tracks=[{'id': track}])
-        self.save_run()
-        result = self.invoke(track=track, pr='null', **{'write-only-in': str(self.ws / track)})
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, f'{self.ws / track}\n')
-        self.assertTrue((self.ws / track / 'prompts').is_dir())
+        for track in ('custom-review', 'custom-test--evidence-'):
+            with self.subTest(track=track):
+                self.run.update(pr=None, tracks=[{'id': track}])
+                self.save_run()
+                result = self.invoke(track=track, pr='null',
+                                     **{'write-only-in': str(self.ws / track)})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f'{self.ws / track}\n')
+                self.assertTrue((self.ws / track / 'prompts').is_dir())
 
     def setup_args(self):
         return argparse.Namespace(**{key.replace('-', '_'): value

@@ -32,6 +32,7 @@ This repository does not contain either tool. It shows one way to use them toget
 |---|---|
 | [`README.md`](README.md) | This file |
 | [`GETTING-STARTED.md`](GETTING-STARTED.md) | A one-time setup that the orchestrator agent does with its user |
+| [`SETUP.example.md`](SETUP.example.md) | A template for your private setup record |
 | [`AGENTS.md`](AGENTS.md) | The orchestrator's loop and rules, with placeholders for your values |
 | [`config/`](config/) | Configuration templates (`*.example.md`): routing, machine limits, repositories. This tree holds templates only: keep your filled copies and other real artifacts in your own private orchestrator repository (GETTING-STARTED Step 0) |
 | [`plugin/`](plugin/) | The `fleet-orchestrator` plugin: skills for fan-out, review gates, project leads, and a per-repository template |

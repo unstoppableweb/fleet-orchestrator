@@ -105,12 +105,18 @@ One model decides what the review trusts. A change under review must never suppl
    - Make sure the run folder is not committed: if `git -C "$REPO" check-ignore -q .multi-track-review/x` fails, add `/.multi-track-review/` to `$(git -C "$REPO" rev-parse --git-path info/exclude)`. Never add it to a tracked `.gitignore`.
    - **Check each trusted input** ("Trusted inputs"): a `<sha>:<path>` form needs a full SHA that `git cat-file -e '<sha>:<path>'` finds; a file form needs an absolute path outside `REPO`, a regular file that is not a symlink, and `shasum -a 256` equal to the digest that you give. With `--prior-findings`, the folder must be outside `REPO`, owned by you, mode 0700, with no symlink in its path, and the sha256 of its `archive.json` must equal `--prior-findings-sha256`. If a check fails, stop and say which.
    - Confirm that the model table above is filled. If a slot has no value, stop and ask your caller. Do not guess a model name.
-2. **Build the reviewer prompt in a file.** Make a private folder (`P="$(mktemp -d)"`). Write the template below to `"$P/reviewer-prompt.txt"`. Fill the angle brackets. Leave out argument lines that were not given. Then append the safety block and check it:
+2. **Build the reviewer prompt in a file.** Set `P="$(mktemp -d)"` under the system temp root. Set `P` to the directory's absolute canonical path with `cd` and `pwd -P`. Stop if directory creation or path resolution fails. Require mode `0700` and ownership by you. Reject symlinks, `..` components, protected stores, other checkouts and paths outside the system temp root.
+
+   Set `umask 077` before creating the prompt file. Require a regular file with one link and mode `0600`. Keep only the filled template and safety block in the file. Keep launcher instructions and diagnostics outside it. Never print or log prompt text, transcripts or sensitive values.
+
+   Write the template below to `"$P/reviewer-prompt.txt"`. Fill the angle brackets. Leave out argument lines that were not given. Then append the safety block and check it:
 
    ```bash
    "$SKILL_DIR/scripts/safety-block.sh" --append "$P/reviewer-prompt.txt"
    "$SKILL_DIR/scripts/safety-block.sh" --check "$P/reviewer-prompt.txt"
    ```
+
+   Calculate `PROMPT_SHA256` from the file with `shasum -a 256`. Calculate `PROMPT_BYTES` with `wc -c`. Keep both values outside the prompt file.
 
    Template:
 
@@ -143,11 +149,14 @@ One model decides what the review trusts. A change under review must never suppl
    - models: <the filled model table, one line per slot: slot = harness/model/effort>
    ```
 
-3. **Launch the reviewer.** One `fleet_delegate` call:
+3. **Launch the reviewer.** Use one `fleet_delegate` MCP call:
    - `harness`, `model` and `reasoning_effort` from the `reviewer` slot;
    - `worktree: "inherit"`, with no `permission_mode`, so it gets yours. It writes review files, so it cannot run in `plan`. In `ask` mode, its writes and posts wait for a person's approval: tell your user before you launch;
    - `description: "review: <label>"`;
-   - `prompt`: the exact content of `"$P/reviewer-prompt.txt"`. Run the `--check` again just before the call. Do not retype the safety block.
+   - `prompt_file: "$P/reviewer-prompt.txt"` and `expect_prompt_sha256: "$PROMPT_SHA256"`. These are MCP arguments only, not CLI flags. Do not send inline prompt text. Run the `--check` again just before the call. Do not retype the safety block.
+   - Use the file's absolute canonical path. Do not use `..`, symlinks, protected stores or another checkout.
+
+   Compare the receipt's `prompt_sha256` and `prompt_bytes` with `PROMPT_SHA256` and `PROMPT_BYTES` before you rely on the launch. If either value is missing or differs, stop the returned delegate tree with `fleet_delegate_stop {delegate, scope: "tree"}`. Report the run as incomplete. Do not read or use its result.
 4. **Wait.** End your turn. The completion notice wakes you. Do not poll, and do not read the review files while it runs.
 5. **Read the result** with `fleet_delegate_output` (follow `next_offset` while `answer.truncated` is true). The reviewer replies with:
    - the score, the verdict and the finding counts by severity;
