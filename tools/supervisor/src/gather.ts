@@ -20,7 +20,7 @@ export const MAX_OUTPUT = 16 * 1024 * 1024;
 
 // Reads the whole stream but keeps at most `limit` bytes. It keeps reading past the limit (and drops
 // the rest), so the child is never cut off; null means the output was too large.
-async function readCapped(stream: ReadableStream<Uint8Array>, limit: number): Promise<string | null> {
+export async function readCapped(stream: ReadableStream<Uint8Array>, limit: number): Promise<string | null> {
   const parts: Uint8Array[] = [];
   let size = 0;
   const reader = stream.getReader();
@@ -28,7 +28,8 @@ async function readCapped(stream: ReadableStream<Uint8Array>, limit: number): Pr
     const { done, value } = await reader.read();
     if (done) break;
     size += value.length;
-    if (size <= limit) parts.push(value);
+    // Copy the bytes so a short view does not retain its backing buffer.
+    if (size <= limit) parts.push(new Uint8Array(value));
   }
   return size > limit ? null : Buffer.concat(parts).toString("utf8");
 }
@@ -113,11 +114,54 @@ export interface Item {
   updated_at: number;
   status_changed_at?: number;
   created_at: number;
-  waiting_on?: { name: string };
+  waiting_on?: { name: string; id?: string };
+  waiting_by?: { name: string; id?: string };
   waiting_since?: number;
+  wait_id?: string;
+  waits?: unknown;
   fields?: Record<string, string> | null;
   attachment_count?: number;
 }
+
+type CardWait = { on: string; since?: number };
+
+/** Read the full list when present. A malformed list makes the read incomplete. */
+export function cardWaits(item: Item): CardWait[] | null {
+  const valid = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+  if (!Object.hasOwn(item, "waits")) {
+    if (!item.waiting_on) return [];
+    return valid(item.waiting_on.name) ? [{ on: item.waiting_on.name, since: item.waiting_since }] : null;
+  }
+  if (!Array.isArray(item.waits)) return null;
+
+  const waits: CardWait[] = [];
+  const recipients = new Set<string>();
+  const ids = new Set<string>();
+  for (const wait of item.waits) {
+    if (!valid(wait?.agent?.name) || !valid(wait.agent.id) || !valid(wait.wait_id)
+      || !Number.isSafeInteger(wait.since) || wait.since <= 0 || typeof wait.question_preview !== "string"
+      || (wait.asker !== undefined && (!valid(wait.asker?.name) || !valid(wait.asker.id)))
+      || recipients.has(wait.agent.id) || ids.has(wait.wait_id) || waits.some(other => other.on === wait.agent.name)) return null;
+    recipients.add(wait.agent.id);
+    ids.add(wait.wait_id);
+    waits.push({ on: wait.agent.name, since: wait.since });
+  }
+
+  // If the response also has legacy fields, they must describe the first wait.
+  const first = item.waits[0];
+  const matches = (ref: Item["waiting_on"], expected: Item["waiting_on"]) => ref === undefined ||
+    (valid(ref?.name) && ref.name === expected?.name && (ref.id === undefined || ref.id === expected.id));
+  if (!matches(item.waiting_on, first?.agent) || !matches(item.waiting_by, first?.asker)
+    || (item.wait_id !== undefined && item.wait_id !== first?.wait_id)
+    || (item.waiting_since !== undefined && item.waiting_since !== first?.since)) return null;
+  return waits;
+}
+
+export function waitSince(item: Item, identity: string): number | null {
+  const since = cardWaits(item)?.find(wait => wait.on === identity)?.since;
+  return typeof since === "number" && Number.isSafeInteger(since) && since > 0 ? since : null;
+}
+
 export interface AgentInfo {
   name: string;
   kind?: string;
@@ -337,6 +381,7 @@ export async function gather(cfg: Config, run: Runner, now: number): Promise<Sna
       if (items) snap.board.triage[b.slug] = items;
     }
     snap.board.waits = await pages(br, ["--json", "task", "find", "--waiting-on", cfg.board.user, "--limit", "500"], ROW.task);
+    if (snap.board.waits?.some(item => waitSince(item, cfg.board.user) === null)) snap.board.waits = null;
     snap.board.disabledOwned = await pages(br, ["--json", "task", "find", "--owner-state", "disabled", "--limit", "500"], ROW.task);
   }
   return snap;

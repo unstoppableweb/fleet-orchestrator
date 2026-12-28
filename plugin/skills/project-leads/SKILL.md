@@ -126,9 +126,11 @@ fleet limits the number of delegations in one session tree over its life (see th
   3. Start the successor from the template plus that handoff.
   4. Point the board identity's delivery to the new session. If the successor runs in the same worktree, it repoints its own channel (self-service, GETTING-STARTED Step 3, "If something fails"). Otherwise ask your user to run `board agent update <lead-handle> --harness-ref <new-ses> --deliver 'fleet:<new-ses>,…' --yes --admin` (keeping the other delivery options). Then `board agent test-delivery <lead-handle>`.
   5. Tell the area's workers the new session id.
-  6. Stop the old session.
+  6. Follow "Transfer or cancel a hygiene tick" in the [board hygiene skill](../../../fleet-skills/skills/board-hygiene-review/SKILL.md). Check that the successor has exactly one pending tick.
+  7. Stop the old session.
 - **Retiring:**
   1. The lead moves its remaining tasks to Done, or hands them back to you with a comment.
   2. Ask your user to disable its identity, which keeps its history: `board agent disable <lead-handle> --yes`, run from their own terminal.
-  3. Stop its session tree.
-  4. Remove its worktree once its work is merged and the integration branch is confirmed.
+  3. Follow "Transfer or cancel a hygiene tick" in the [board hygiene skill](../../../fleet-skills/skills/board-hygiene-review/SKILL.md).
+  4. Stop its session tree.
+  5. Remove its worktree once its work is merged and the integration branch is confirmed.

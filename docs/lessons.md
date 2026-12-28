@@ -183,6 +183,9 @@ The rules in [AGENTS.md](../AGENTS.md) win if a lesson here seems to disagree wi
 34. **Two green PRs can make the integration branch red.**
     Situation: two PRs touch related code, and there is no merge queue.
     Rule: use a merge queue (or require up-to-date branches). Without one, merge the integration branch into a PR before its merge when anything merged since its last CI run.
+    When a fix reaches the base branch, identify the merge commit that CI tested.
+    Check that its base parent includes the fix. If the check fails, get a fresh
+    integration result with the repository's approved procedure.
     Why: each PR's CI is valid only against the base it ran on.
 
 35. **A required check must always report.**

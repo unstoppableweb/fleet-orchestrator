@@ -3,7 +3,7 @@
 import type { Config, Seat, Severity } from "./config";
 import { sevRank } from "./config";
 import { clip } from "./text";
-import type { AgentInfo, Item, Session, Snapshot } from "./gather";
+import { waitSince, type AgentInfo, type Item, type Session, type Snapshot } from "./gather";
 
 export interface Finding {
   key: string; // stable: <check>:<subject>
@@ -248,14 +248,15 @@ function boardChecks(cfg: Config, snap: Snapshot, out: Finding[], ev: Set<string
         (i) => i.status_changed_at ?? i.created_at);
     }
   }
-  if (b.waits) {
+  const userSince = new Map(b.waits?.map(item => [item, waitSince(item, cfg.board.user)]));
+  if (b.waits && ![...userSince.values()].includes(null)) {
     ev.add("board.user_waits");
     for (const [s, items] of group(b.waits)) {
       const t = th(s);
-      const old = items.filter((i) => i.waiting_since && snap.now - i.waiting_since >= t.user_wait_after);
+      const old = items.filter((i) => snap.now - userSince.get(i)! >= t.user_wait_after);
       emit("board.user_waits", s, old, "info", `{n} wait(s) on ${cfg.board.user} older than ${ago(t.user_wait_after)}`,
         `These tasks wait on ${cfg.board.user}. This is information, not an error.`, "Your user answers when ready. The orchestrator keeps the list short.",
-        (i) => i.waiting_since ?? i.updated_at);
+        (i) => userSince.get(i)!);
     }
   }
   if (b.disabledOwned) {

@@ -22,7 +22,7 @@ export class UnsafePath extends Error {}
 export function privateDir(dir: string, create = true): boolean {
   const abs = resolve(dir);
   const parts = abs.split(sep).filter(Boolean);
-  let cur = sep;
+  let cur: string = sep;
   for (const [i, part] of parts.entries()) {
     cur = join(cur, part);
     const last = i === parts.length - 1;

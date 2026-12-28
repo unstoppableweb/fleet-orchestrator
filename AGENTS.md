@@ -128,6 +128,7 @@ Your limits are in `<config/machine-limits.md>` (GETTING-STARTED Step 5). Read t
   - Give the reviewer the code and the contract, never your own verdict.
 - **Gate stop rule.** After 3 HOLD rounds on one PR, do not start another patch round. Make a design or scope decision: split the PR, cut scope, or stage the delivery. Record each round on the task (PR, head, round, reader, decision).
 - **Stuck review loops get a root cause.** When 3 review runs in a row do not converge (a new serious finding each time, or findings in an area that earlier fixes patched), the next step is a root-cause investigation, not another patch.
+- **Shared-state fixes.** Before you edit, name the state owner, its readers and the permitted state transitions. Specify a regression test that forces the order with synchronization points. Do not use sleeps to set the order. Check that the test fails before the fix and passes after it. Follow the repository's rules for storing tests.
 - **Security-sensitive findings stay private.** For a PR in a security, auth, permission, data-deletion or protocol class, run the review with posting off from the start. Before it posts, also check: does the same defect exist on the integration branch today, outside the PR's diff? If yes, or if the screening ("Where state lives") finds sensitive text, the PR and the task get only the neutral reference: every registered agent can read every board.
 - **Large PRs.** A PR above about `<large-PR size>` added lines (`<config/routing.md>`; example: 3,000) is split before its first review, or you record an exception with a reason on its task.
 
@@ -220,6 +221,7 @@ Put the relevant rules in every brief. Repository-specific rules are in each rep
 **The user's machine**
 - **Never kill or signal a process by name or pattern.** No `pkill`, no `killall`, no `kill` on a pid that you found with `ps` or `pgrep`, not even to stop your own command. A pattern can match your user's other programs. A slow step uses a timeout on the command itself, or the harness's own stop. Every brief carries this line, including briefs for in-process delegates.
 - **Never open GUI windows** unless your user tells you to. Your user may be at the desktop. Use headless checks and headless UI automation.
+- **Desktop access needs approval.** Get explicit user approval for the exact task before a tool captures or controls the user's desktop. Record the approved scope on the task and in the brief. Use an isolated headless test for checks that need no access to the user's screen, keyboard or pointer.
 - **Never write by hand into a harness's own data or config folders** (for example `~/.claude`, `~/.codex`, `~/.fleet`). Use the tool's commands. For experiments, use a throwaway data root (for example `FLEET_HOME=$(mktemp -d /tmp/fl.XXXX)`; keep the path short, because the socket path has a length limit) and stop that daemon after.
 - **Disk floors.** Below `<disk stop floor>` (`<config/machine-limits.md>`), hold new builds and ask your user with a board wait.
 - **Agents never delete build output (target folders) themselves.** A clean-up needs your user's go, and never runs while a build uses that folder.

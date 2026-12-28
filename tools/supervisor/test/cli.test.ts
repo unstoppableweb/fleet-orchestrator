@@ -165,7 +165,7 @@ describe("scripts/render-plist.sh", () => {
     writeFileSync(join(bin, "launchctl"), `#!/bin/sh\ntouch "$(dirname "$0")/launchctl-called"\n`, { mode: 0o755 });
   });
   const render = (out: string, home = "/tmp/some one & co", logDir = logs) => Bun.spawnSync(["bash", script, out, "test.supervisor"], {
-    env: { HOME: home, PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, SUPERVISOR_LOG_DIR: logDir },
+    env: { HOME: home, PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, TMPDIR: dir, SUPERVISOR_LOG_DIR: logDir },
   });
 
   test("writes one valid plist with every placeholder filled, and calls no launchctl", () => {

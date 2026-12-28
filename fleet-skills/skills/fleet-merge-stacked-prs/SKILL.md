@@ -71,7 +71,7 @@ pr_check() {
 
 Run `pr_check` immediately before and after each remote write to an existing PR or its branch. For a base edit or push, check the expected new tuple after the write. Change only the field you intended to change after the check passes. Never reload the tuple from the live PR. Follow `fleet-git` command files in your session and run the checks yourself. For a merge, also use `--head` and check the whole tuple in state `MERGED` afterwards.
 
-`multi-track-review` checks the head at each post, reply and thread resolution. Check the full tuple just before starting the review and again when it returns. If the second check fails, stop and report the change. The run cannot serve as evidence.
+`multi-track-review` checks the recorded PR tuple before and after each post, reply and thread resolution. Check the full tuple just before starting the review and again when it returns. If the second check fails, stop and report the change. The run cannot serve as evidence.
 
 ## Step 1: Find the stack
 
