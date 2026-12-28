@@ -73,17 +73,19 @@ plugin/skills/fleet-orchestration/scripts/wait-any-settled.sh 120 6600 1800 <ses
 
   | Code | Result |
   |---|---|
-  | 0 | A tree stayed quiet after it was busy. Read the root's transcript and PR. |
+  | 0 | A tree is quiet. The first word says how: `settled`, `at rest at start` or `usage limit`. Read the root's transcript and PR. |
   | 1 | Invalid arguments. Check the command. |
   | 2 | A root failed. Read its transcript. |
   | 3 | A session in a watched tree waits for approval. Check the request. |
   | 4 | The watcher timed out. Start it again. |
   | 5 | A root is missing from the session list. Check the ID before you restart the watcher. |
+  | 6 | Fleet did not answer for 120 seconds. Check the daemon. |
 
 - A quiet tree has only idle, parked, stopped or failed sessions. It has no background work or live or queued delegations.
 - If the tree output omits the root, the watcher counts it as busy. Check the format with `fleet session tree <ses> --json`.
 - Start it again each time it exits, with the current set of roots, and after any restart of your own session. Background commands end with the session that started them.
-- **Blind spots:** it fires only for a root that it saw busy during this run. A worker that was already idle when you started it never fires. On resume, read each idle root's transcript tail yourself. A quiet tree is not a finished task: read the transcript tail and the PR.
+- **A root that is idle at the start** ends the wait after the settle window. Leave out a root whose work is done.
+- **Blind spot:** work that Fleet does not see, for example a job of the worker's own shell, counts as quiet. A quiet tree is not a finished task: read the transcript tail and the PR.
 - **Scripts:** the tests for the scripts are in `scripts/tests/` (fake CLIs only): `bash scripts/tests/test-scripts.sh`, `bash scripts/tests/test-verify-branch.sh` and `bash scripts/tests/test-ci-check.sh`. Every numeric argument must be plain digits: the scripts refuse anything else before any arithmetic.
 
 ## 1. Pick a topology

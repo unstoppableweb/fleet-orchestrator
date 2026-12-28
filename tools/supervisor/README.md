@@ -6,7 +6,7 @@ It is a Bun program. Run it in the background with a service manager (launchd on
 
 ## Requirements
 
-- [Bun](https://bun.sh). Tested with Bun 1.3. No dependencies to install.
+- [Bun](https://bun.sh). Tested with Bun 1.3. Run `bun install --frozen-lockfile` in this folder before you run the type check.
 - The `fleet` CLI from fleet-rs and the `board` CLI from fleet-board. The calls it makes are in "CLI calls" below.
 - A `health` board and a `supervisor` identity (see "Set up the health board").
 - macOS or Linux.
@@ -22,6 +22,7 @@ It is a Bun program. Run it in the background with a service manager (launchd on
   - **Limits.** This protection depends on that resolution order in the current sources. The tests use fake CLIs: they check only that the supervisor passes these variables, not how a real CLI resolves them. They do not qualify a fleet or board version. Before unattended use, and after each upgrade of either CLI, check the resolution order yourself (in the release notes or the source of the version you run), with a throwaway data root. The public `board-cli` skill does not list `BOARDD_BIN`; the fleet-board source does. A daemon that restarts by itself (for example, from a service manager) is not controlled by the supervisor. For the board, the `board-cli` skill documents a `launchd.json` marker in the board data root that blocks every client auto-start; use it if you run boardd from launchd.
 - **Timeouts send no signal.** A CLI call that passes `command_timeout` is left to finish, and the loop treats it as failed. Until it ends, every new call to that CLI fails at once (the error names the CLI), so hung calls never pile up. The supervisor keeps at most 16 MiB of each output stream of a call; a call with more output fails.
 - **Response shapes.** It checks the fields it uses: a session read must have `id` (the seat's id) and `state`; scheduled sends need `id`, `session`, `due_at` and `state`; board lists need an `items` array, and every row must have the fields of its kind (a task: `id`, `number`, `board_id`, `status_id`, `created_at`, `updated_at`; a board: `id`, `slug`; an agent: `name`; a history event: `kind`). A response of another shape leaves that check unevaluated (an open issue stays open); it never counts as an empty list. Some fields that it reads (`last_active_at`, `created_at`, `project_id`, `worktree_id`, `due_at`, `attachment_count`) are not in the public CLI skills. Check them with your versions.
+- **Board waits.** The supervisor reads each recipient's wait and its own start time from `waits[]`. It uses the single wait fields only when the list is absent. An invalid list or a missing requested recipient leaves the wait check unevaluated. An invalid list also prevents a task move.
 - It **writes only to the `health` board** (the board in `board.slug`; creates name the board by the id that the loop read), as `supervisor`, and only to tasks that it created. The `supervisor` identity is for this program only: do not use it for anything else. It uses `task create`, `task update` and `task move`. Right before each update or move it reads the task again (`task show`) and checks the board, the creator, the `supervisor.key` field and the status that the loop read. The write then uses `--if-version`, so the board refuses it if the task changed. If a person moved the task, the write is refused and the next loop syncs. The supervisor rewrites the description of its own tasks: write your notes as comments, not in the description.
 - Notes go into an **Updates** section of the task description, not into comments. It never uses `comment add` or `attach add`, because these cannot be bound to a version.
 - Board writes cause ordinary board notices. Identities that watch or subscribe to the health board get them, and a `fleet:` delivery channel can then wake their sessions. That is the intended way for the orchestrator to learn about an issue.
@@ -29,6 +30,8 @@ It is a Bun program. Run it in the background with a service manager (launchd on
 - **Copied text is redacted.** The supervisor replaces recognized credentials with `[redacted]` before shortening copied text. It also redacts board text, CSV cells, logs and console output. It replaces input longer than 65,536 characters with `[text too long to redact]`. Credentials in unknown formats can pass through.
 
   The patterns cover GitHub, OpenAI-style, Slack and AWS keys, JWTs, private keys, Basic and Bearer authorization credentials, and URL userinfo. They also cover native board agent tokens. The `bat_` prefix can follow letters or digits, and matching is case-insensitive. The pattern covers clipped tokens with at least 16 base32 characters and tokens wrapped across a line break.
+
+  The patterns also cover API keys that start with `AIza` and the full signature of a recognized JWT. The supervisor treats `pwd` as a password label.
 
   Credential labels such as `token`, `password`, `api_key` and `secret` also match within longer names and JSON keys. Double quotes, single quotes and backticks can enclose a value. Escaped quotes stay inside the value. If the value has no closing quote on the same line, redaction continues through the end of the text. An unquoted value extends to the next pipe, line break or end of text.
 
@@ -115,6 +118,7 @@ Run these in this folder.
 | `bun run once` | One real loop |
 | `bun run start` | The loop in the foreground (interval from the config, default 5m). The service runs this |
 | `bun run test` | The tests: invented fixtures, a fake board and fake `fleet` and `board` CLIs. No real CLI is called. Temp folders go under `/tmp` and each test file removes the folders it created; lock ports are picked free for each run |
+| `bun run typecheck` | Check TypeScript types |
 
 Options: `--config FILE`, `--interval DUR`, `--state-dir DIR`, `--log-dir DIR`.
 

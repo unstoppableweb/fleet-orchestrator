@@ -3,7 +3,7 @@
 // and task update and task move with --if-version. It never uses comment add or attach add, because the
 // board CLI cannot bind those to a board or a version (a moved task could take the write to another board).
 import type { Config } from "./config";
-import type { Item, Runner } from "./gather";
+import { cardWaits, type Item, type Runner } from "./gather";
 import type { Action, State, TaskInput } from "./lifecycle";
 import { ours } from "./lifecycle";
 import type { ReportAction } from "./reports";
@@ -43,8 +43,10 @@ export function cliWriter(cfg: Config, run: Runner, healthBoardId: string, now: 
   const B = cfg.paths.board;
   const call = async (args: string[], stdin?: string) => {
     const r = await run(B, ["--json", ...args], { stdin });
+    if (args[0] === "task" && args[1] === "show" && r.code !== 0) throw new Error(`board task show exit ${r.code}`);
     if (r.code !== 0) throw new Error(`board ${args.slice(0, 2).join(" ")} exit ${r.code}: ${clip((r.stderr || r.stdout).trim(), 300)}`); // redact, then cut
-    return r.stdout ? JSON.parse(r.stdout) : {};
+    try { return r.stdout ? JSON.parse(r.stdout) : {}; }
+    catch { throw new Error(`board ${args.slice(0, 2).join(" ")}: invalid JSON`); }
   };
   const fieldArgs = (flag: string, f?: Record<string, string>) => Object.entries(f ?? {}).flatMap(([k, v]) => [flag, `${k}=${v}`]);
   // Re-read the task right before the write. Every write passes --if-version from this read, so any
@@ -77,6 +79,7 @@ export function cliWriter(cfg: Config, run: Runner, healthBoardId: string, now: 
     },
     async move(id, e, status, message) {
       const t = await guard(id, e);
+      if (!cardWaits(t)) throw new Error(`refused: unreadable waits on ${id}`);
       await call(["task", "move", id, status, "--if-version", String(t.version), "--message", "-"], scrub(message));
     },
   };

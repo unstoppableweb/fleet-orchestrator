@@ -5,10 +5,15 @@
   "type": "module",
   "description": "Orchestration health monitor: reads fleet and fleet-board, files issues on a health board.",
   "license": "MIT",
+  "devDependencies": {
+    "@types/bun": "1.3.14",
+    "typescript": "5.9.3"
+  },
   "scripts": {
     "dry-run": "bun run src/main.ts --dry-run",
     "once": "bun run src/main.ts --once",
     "start": "bun run src/main.ts",
-    "test": "bun test"
+    "test": "bun test",
+    "typecheck": "tsc"
   }
 }

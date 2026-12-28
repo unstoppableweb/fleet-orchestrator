@@ -13,18 +13,18 @@ const SECRETS: RegExp[] = [
   /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}/y,
   /(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{10,}/y,
   /(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9_])/y,
-  // shortcut: a JWT header segment of at most 512 characters and other segments of at most 4096 (bounded work per
-  // start); raise them if longer tokens appear.
-  /(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{8,512}\.[A-Za-z0-9_-]{8,4096}\.[A-Za-z0-9_-]{4,4096}/y,
+  /(?<![A-Za-z0-9])AIza[A-Za-z0-9_-]{35}/y,
+  /(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{8,512}\.[A-Za-z0-9_-]{8,4096}\.[A-Za-z0-9_-]{4,}/y,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/y,
 ];
 // A labelled value: token=abc…, GH_TOKEN=…, OPENAI_API_KEY: …, password: "a b c", {"api_key":"…"}.
-// The label is a whole name (env variables, JSON keys) of up to 256 characters that holds a keyword, and may end with a
-// quote. A match starts only where a name starts, so each name is scanned once (linear work).
-const LABEL = /(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]{0,251}?(?:token|password|passwd|secret|api[_-]?key|credential))[A-Za-z0-9_-]{1,256}["']?/iy;
+// A name of up to 256 characters can contain a credential keyword. The abbreviation pwd matches on its own.
+const LABEL = /(?:(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]{0,251}?(?:token|password|passwd|secret|api[_-]?key|credential))[A-Za-z0-9_-]{1,256}|\bpwd)["']?/iy;
 const DELIMITER = /[^\S\r\n\u2028\u2029]*[:=][^\S\r\n\u2028\u2029]*/y;
 const JSON_COLON = /[ \t\r\n]*:[^\S\r\n\u2028\u2029]*/y;
 const BARE_VALUE = /[^|\r\n\u2028\u2029]+/y;
+const REDACTED = "[redacted]";
+const TERMINAL_PUNCTUATION = /^[.,;:!?)}\]]+$/;
 const BEARER = /\bbearer\s+([A-Za-z0-9._~+\/=-]{8,})/iy;
 // An HTTP Basic credential after an Authorization label (a bare "basic" word is ordinary text).
 const BASIC = /\bauthorization["']?\s*[:=]\s*["']?basic\s+([A-Za-z0-9+\/=]{4,})/iy;
@@ -91,6 +91,9 @@ export function redact(text: string): string {
       BARE_VALUE.lastIndex = start;
       if (!BARE_VALUE.test(text)) continue;
       bareEnd = BARE_VALUE.lastIndex;
+      const bare = text.slice(start, bareEnd);
+      // A second pass sees a masked quoted value as bare. Keep its terminal punctuation.
+      if (bare.startsWith(REDACTED) && TERMINAL_PUNCTUATION.test(bare.slice(REDACTED.length))) continue;
       ranges.push({ start, end: bareEnd });
     }
   }
@@ -104,7 +107,7 @@ export function redact(text: string): string {
   let result = "";
   let cursor = 0;
   for (const { start, end } of ranges) {
-    if (!result || start > cursor) result += text.slice(cursor, start) + "[redacted]";
+    if (!result || start > cursor) result += text.slice(cursor, start) + REDACTED;
     cursor = Math.max(cursor, end);
   }
   return result + text.slice(cursor);

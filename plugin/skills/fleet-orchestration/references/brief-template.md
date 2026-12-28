@@ -48,6 +48,8 @@ config), split the PR first, or record why not on the task.>
 without the fix, headless captures for UI. A new timing-sensitive test in a risky area
 (concurrency, lifecycle, signals, queues) runs many times under load before merge.>
 Test plan: <required | not required> (see the worker rules).
+- Shared-state fixes: <state owner, readers and permitted transitions>. Specify a test that uses synchronization points to force the order. Do not use sleeps. Check that it fails before the fix and passes after it. Follow the repository's test storage rules.
+- Desktop access: <none | exact task and scope that the user explicitly approved and recorded on the task>. Specify isolated headless checks separately. They use no access to the user's screen, keyboard or pointer.
 
 ## Verification (run all, read the output)
 <Copy the exact commands from the repository's repo-dev skill, in order, with their traps.>
@@ -55,6 +57,8 @@ Test plan: <required | not required> (see the worker rules).
 - Rerun a failure alone before you conclude anything.
 
 ## How to work and ship
+Board identity and write scope: <assigned identity and permitted writes | none>.
+If you have no assigned identity, send your results to your parent. If you cannot send, include them in your final reply.
 Your user granted the following skills for this task, with this scope: <push | open a PR |
 merge | stop at merge-ready>. <Keep this line only when your user gave that grant for this
 task. Without it, remove the shipping skills below and ask the worker to report instead.>

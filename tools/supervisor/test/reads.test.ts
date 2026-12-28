@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { apply, cliWriter, noMentions } from "../src/board";
 import { runChecks } from "../src/checks";
-import { gather, makeRunner } from "../src/gather";
+import { gather, makeRunner, readCapped } from "../src/gather";
 import { csv, configReview, hygiene } from "../src/reports";
 import { toSession } from "../src/gather";
 import { ref, emptyState, FakeBoard, fakeRunner, finding, H, NOW, snapshot, STATUSES, step, testConfig } from "./helpers";
@@ -24,6 +24,32 @@ async function opened() {
   await step(cfg, board, state, [finding(Q)], EV, NOW + 1);
   return { board, state, id: state.issues[Q].taskId };
 }
+
+test("copies short views from a reused buffer and drains overflow", async () => {
+  const expected = "aé!".repeat(16);
+  const bytes = new TextEncoder().encode(expected);
+
+  for (const limit of [bytes.length, bytes.length - 1]) {
+    const buffer = Buffer.alloc(4096);
+    const view = buffer.subarray(5, 6);
+    let offset = 0;
+    let drained = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (offset === bytes.length) {
+          drained = true;
+          controller.close();
+          return;
+        }
+        view[0] = bytes[offset++];
+        controller.enqueue(view);
+      },
+    }, { highWaterMark: 0 });
+
+    expect(await readCapped(stream, limit)).toBe(limit === bytes.length ? expected : null);
+    expect(drained).toBe(true);
+  }
+});
 
 describe("never start a daemon", () => {
   test("the runner passes an allow-listed environment: no fleet session variables", async () => {
@@ -145,6 +171,14 @@ describe("a partial rolling report resumes", () => {
 
 describe("the writer", () => {
   const item = (board: string, by = "supervisor") => JSON.stringify({ item: { id: "tsk_1", number: 1, board_id: board, version: 7, created_by: { name: by }, fields: { "supervisor.key": Q } } });
+  test("refuses a move when the wait list is invalid", async () => {
+    const shown = JSON.parse(item("brd_h"));
+    shown.item.waits = null;
+    const { run, calls } = fakeRunner([[/task show/, { code: 0, stdout: JSON.stringify(shown) }]]);
+    const w = cliWriter(cfg, run, "brd_h");
+    await expect(w.move("tsk_1", { key: Q }, "Resolved", "Cleared")).rejects.toThrow("unreadable waits");
+    expect(calls.filter(c => c.includes("task move"))).toEqual([]);
+  });
   test("no copied text can become a mention", async () => {
     const { run, calls, stdins } = fakeRunner([[/task create/, { code: 0, stdout: '{"item":{"id":"tsk_1","number":1}}' }], [/task show/, { code: 0, stdout: item("brd_h") }], [/./, { code: 0, stdout: "{}" }]]);
     const w = cliWriter(cfg, run, "brd_h");

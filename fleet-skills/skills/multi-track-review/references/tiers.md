@@ -75,14 +75,15 @@ The lists are incomplete on purpose: they are signals, not the rule. Add the wor
 ## How to apply it
 
 1. Read the whole diff and its context, and do checks A and B.
-2. Then run this from the repository, with `<base>` set to the PR's base, for the signals of check C. With uncommitted changes in the review, also scan their part of `review.diff`. Compare the printed paths with the path table yourself. It prints facts only. It does not decide, and an empty result does not mean `standard`.
+2. Run this from the repository for the signals of check C. Use the pinned base tip and reviewed head from preflight. With uncommitted changes in the review, also scan their part of `review.diff`. Compare the printed paths with the path table yourself. It prints facts only. It does not decide, and an empty result does not mean `standard`.
 
 ```bash
 REV="<reviewedRevision>"
-MB="$(git merge-base <base> "$REV")"
-git diff --no-ext-diff --shortstat "$MB" "$REV"
-git diff --no-ext-diff --name-only "$MB" "$REV"
-git diff --no-ext-diff --no-textconv "$MB" "$REV" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' \
+BASE_TIP="<base tip SHA>"
+MB="$(git merge-base "$BASE_TIP" "$REV")" || exit 1
+git -c diff.renames=true -c diff.renameLimit=1000 diff --no-ext-diff --no-textconv -M50% --shortstat "$MB" "$REV"
+git -c diff.renames=true -c diff.renameLimit=1000 diff --no-ext-diff --no-textconv -M50% --name-only "$MB" "$REV"
+git -c diff.renames=true -c diff.renameLimit=1000 diff --no-ext-diff --no-textconv -M50% "$MB" "$REV" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' \
   | grep -ioE 'auth|token|secret|credential|password|bearer|api_?key|oauth|jwt|hmac|signature|encrypt|decrypt|permission|allowlist|denylist|privilege|sudo|caller|is_owner|is_admin|trusted|sandbox|full-access|kill\(|killpg|sigkill|sigterm|sigint|signal|command::new|std::process|child_process|\.spawn\(\)|setsid|process_group|detached|waitpid|reap|child\.kill|pkill|remove_dir_all|rm -rf|unlink|truncate|purge|redact|drop table|delete from|fs\.rm|migration|migrate|alter table|create table|schema_version|format_version|serde\(rename|#\[serde|protocol_version|wire|rpc|breaking|non_exhaustive|mutex|rwlock|atomic|ordering::|semaphore|condvar|flock|select!|spawn_blocking|unsafe' \
   | tr 'A-Z' 'a-z' | sort | uniq -c
 ```

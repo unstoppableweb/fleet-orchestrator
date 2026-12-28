@@ -6,7 +6,51 @@ import { join } from "node:path";
 import { runChecks } from "../src/checks";
 import { loadConfig, parseConfig } from "../src/config";
 import { gather } from "../src/gather";
-import { ref, fakeRunner, fx, NOW, snapshot, testConfig } from "./helpers";
+import { ref, fakeRunner, fx, H, NOW, snapshot, testConfig } from "./helpers";
+
+describe("waits by recipient", () => {
+  const cfg = testConfig();
+  const key = "board.user_waits";
+  const other = { agent: { id: "agent_other", name: "reviewer-example" }, wait_id: "wait_other", since: NOW - 72 * H, question_preview: "" };
+  const user = { agent: { id: "agent_user", name: cfg.board.user }, wait_id: "wait_user", since: NOW - 48 * H, question_preview: "" };
+  const task = { ...snapshot().board.waits![0], status_id: "active", waiting_on: other.agent, waiting_since: other.since };
+
+  test("uses the age of the requested recipient's wait", () => {
+    const s = snapshot();
+    s.board.waits = [{ ...task, waits: [other, { ...user, since: NOW - H }] }];
+    const recent = runChecks(cfg, s);
+    expect(recent.evaluated.has(key)).toBe(true);
+    expect(recent.findings.filter(f => f.check === key)).toEqual([]);
+
+    s.board.waits = [{ ...task, waits: [other, user] }];
+    const overdue = runChecks(cfg, s);
+    expect(overdue.findings.find(f => f.check === key)?.evidence[0]).toContain("(2d)");
+  });
+
+  test.each([
+    ["null list", null],
+    ["empty list", []],
+    ["missing recipient", [other]],
+    ["duplicate recipient", [other, user, { ...user, wait_id: "wait_duplicate" }]],
+    ["invalid time", [other, { ...user, since: 0 }]],
+    ["conflicting legacy fields", [user, other]],
+  ])("leaves the check unevaluated (%s)", (_name, waits) => {
+    const s = snapshot();
+    s.board.waits = [{ ...task, waits }];
+    const result = runChecks(cfg, s);
+    expect(result.evaluated.has(key)).toBe(false);
+    expect(result.findings.filter(f => f.check === key)).toEqual([]);
+  });
+
+  test("gather accepts a complete wait read and rejects a partial read", async () => {
+    const read = (waits: unknown) => fakeRunner([
+      [/daemon status/, { code: 0, stdout: "{}" }],
+      [/task find --waiting-on/, { code: 0, stdout: JSON.stringify({ items: [{ ...task, waits }] }) }],
+    ]).run;
+    expect((await gather(cfg, read([other, user]), NOW)).board.waits).toHaveLength(1);
+    expect((await gather(cfg, read([other]), NOW)).board.waits).toBeNull();
+  });
+});
 
 describe("config", () => {
   test("the example map parses, but loadConfig refuses its example session ids", () => {

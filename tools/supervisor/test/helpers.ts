@@ -1,7 +1,8 @@
 // Test helpers: a fake health board and a fixture snapshot. No real CLI is called.
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { apply, type BoardWriter } from "../src/board";
+import { apply, type BoardWriter, type Expect } from "../src/board";
 import type { Finding } from "../src/checks";
 import { scopeOf } from "../src/checks";
 import { parseConfig, type Config } from "../src/config";
@@ -23,7 +24,7 @@ export function testConfig(over: Record<string, unknown> = {}): Config {
 }
 
 export class FakeBoard implements BoardWriter {
-  tasks = new Map<string, Item & { description: string; comments: string[]; attachments: string[] }>();
+  tasks = new Map<string, Item & { description: string; priority: string; comments: string[]; attachments: string[] }>();
   log: string[] = [];
   n = 0;
   fail = false;
@@ -31,11 +32,11 @@ export class FakeBoard implements BoardWriter {
     if (this.fail) throw new Error("board down");
     const id = `tsk_${++this.n}`;
     this.tasks.set(id, { id, number: this.n, board_id: "brd_health", title: i.title, status_id: sid("Open"), created_by: { name: "supervisor" },
-      created_at: NOW + this.n, updated_at: NOW + this.n, fields: { ...i.fields }, description: i.description, comments: [], attachments: [], priority: i.priority } as any);
+      created_at: NOW + this.n, updated_at: NOW + this.n, fields: { ...i.fields }, description: i.description, comments: [], attachments: [], priority: i.priority });
     this.log.push(`create ${id} ${i.fields["supervisor.key"]}`);
     return { id, number: this.n };
   }
-  async update(id: string, _key: string, p: { title?: string; description?: string; priority?: string; fields?: Record<string, string> }) {
+  async update(id: string, _expect: Expect, p: { title?: string; description?: string; priority?: string; fields?: Record<string, string> }) {
     const t = this.tasks.get(id)!;
     Object.assign(t, { ...(p.title ? { title: p.title } : {}), ...(p.description ? { description: p.description } : {}), ...(p.priority ? { priority: p.priority } : {}) });
     t.fields = { ...t.fields, ...(p.fields ?? {}) };
@@ -43,7 +44,7 @@ export class FakeBoard implements BoardWriter {
   }
   async note(id: string, _e: unknown, text: string) { this.tasks.get(id)!.comments.push(text); this.log.push(`note ${id}`); }
   mover = new Map<string, string>(); // like the board's history: who made the last move
-  async move(id: string, _key: string, status: string, _message: string) { const t = this.tasks.get(id)!; t.status_id = sid(status); t.updated_at += 1; this.mover.set(id, "supervisor"); this.log.push(`move ${id} ${status}`); }
+  async move(id: string, _expect: Expect, status: string, _message: string) { const t = this.tasks.get(id)!; t.status_id = sid(status); t.updated_at += 1; this.mover.set(id, "supervisor"); this.log.push(`move ${id} ${status}`); }
   /** A person changes a task's status. */
   human(id: string, status: string) { const t = this.tasks.get(id)!; t.status_id = sid(status); t.updated_at += 1; this.mover.set(id, "person"); }
   /** What main.ts reads from the board's history: was the last move to Resolved the supervisor's? */
@@ -114,10 +115,8 @@ export function fakeRunner(table: [RegExp, { code: number; stdout?: string; stde
   return { run, calls, stdins };
 }
 
-// Temp folders: under the real path of /tmp (Bun can start slowly under a per-user temp folder; the
-// supervisor refuses folder paths with a link, and /tmp is a link on macOS). Each test file removes
-// only the folders that it created, with afterAll(removeTemps).
-const TMP = realpathSync(existsSync("/tmp") ? "/tmp" : require("node:os").tmpdir());
+// Use the real path because the supervisor checks for links. Each test file removes its own folders.
+const TMP = realpathSync(process.env.SUPERVISOR_TEST_TMPDIR ?? (existsSync("/tmp") ? "/tmp" : tmpdir()));
 const made: string[] = [];
 export function tmpDir(prefix: string): string {
   const d = mkdtempSync(join(TMP, prefix));

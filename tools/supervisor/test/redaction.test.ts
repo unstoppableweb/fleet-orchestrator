@@ -8,6 +8,25 @@ import { cliWriter, withUpdates } from "../src/board";
 import { runChecks } from "../src/checks";
 import { rebuild } from "../src/lifecycle";
 import { clip, redact, REDACT_MAX } from "../src/text";
+
+describe("additional credential forms", () => {
+  const apiKey = "AIza" + "fake_-0".repeat(5);
+  const jwt = "eyJfakehead.fakebody." + "fake_-".repeat(800);
+  test.each([
+    ["API key", `before ${apiKey} after`, "before [redacted] after"],
+    ["API key in a URL", `https://example.test/?key=${apiKey}&page=1`, "https://example.test/?key=[redacted]&page=1"],
+    ["API key in a Bearer credential", `Bearer fake.${apiKey}.fake`, "Bearer [redacted]"],
+    ["ordinary identifier", "AIzaExample", "AIzaExample"],
+    ["password abbreviation", "pwd=fake value|next", "pwd=[redacted]|next"],
+    ["password option", "--pwd='fake value' next", "--pwd=[redacted] next"],
+    ["compound token label", "pwd_token=fake", "pwd_token=[redacted]"],
+    ["quoted password abbreviation", '{"Pwd":"fake value"}', '{"Pwd":[redacted]}'],
+    ["working directory command", "run pwd here", "run pwd here"],
+    ["long JWT signature", `${jwt}. next`, "[redacted]. next"],
+  ])("checks %s", (_name, input, expected) => {
+    expect(redact(input)).toBe(expected);
+  });
+});
 import { emptyState, FakeBoard, fakeRunner, finding, H, NOW, saved, snapshot, STATUSES, step, testConfig } from "./helpers";
 import { freePort, removeTemps, tmpDir } from "./helpers";
 import { apply } from "../src/board";
@@ -46,6 +65,22 @@ describe("redaction before truncation, and quoted values", () => {
   test("quoted labelled values", () => {
     for (const v of [`password="my secret pass"`, `api_key='wwww1111wwww'`, `secret: "s3cr3t-value"`]) expect(redact(v)).toContain("[redacted]");
     expect(redact(`password="my secret pass"`)).not.toContain("my secret");
+  });
+
+  test("keeps only terminal punctuation after a mask on a second pass", () => {
+    const rows = [
+      ['[{"token":"fake value"}]', '[{"token":[redacted]}]'],
+      ["token='fake value'.|secret=`fake value`!?\r\nnext", "token=[redacted].|secret=[redacted]!?\r\nnext"],
+      ['token="fake value")\u2028secret="fake value";\u2029next', 'token=[redacted])\u2028secret=[redacted];\u2029next'],
+      ["token=[redacted].fake", "token=[redacted]"],
+      ["token=fake[redacted].", "token=[redacted]"],
+      ["token=fake.", "token=[redacted]"],
+    ];
+    for (const [input, expected] of rows) {
+      const first = redact(input);
+      expect(first).toBe(expected);
+      expect(redact(first)).toBe(expected);
+    }
   });
 
   test("redacts text at the cap and replaces longer text before clipping", () => {
